@@ -12,7 +12,6 @@ P4 uses only the simulator and evaluation helpers.
   parity checks, atomic JSON reporting.
 - simulator.py: load the original V23 notebook, validate actions, find scenarios,
   and decompose the official reward.
-- requirements-simulator.txt: pinned local simulator environment.
 - requirements.txt: additional PyTorch dependencies for profile-based learners.
 
 The rollout task tuple is (data_root, scenario, steps, interval, weights, mode,
