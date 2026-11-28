@@ -47,3 +47,25 @@ Training, validation and test use the same building split as P3. The
 matched P3 comparison uses 864 simulator steps (three days), not full
 episodes and not the Kaggle leaderboard. Building 8 does not influence
 checkpoint selection.
+
+## Run 1
+
+The compact search selected −2 K with a 0.5 K heating-error guard on train
+only. The matched local validation results were:
+
+| Building 5 (5 cases, 864 steps each) | Mean loss |
+|---|---:|
+| V23 | 0.01361835 |
+| P3 Run 1 | 0.01359954 |
+| V23 with fixed −1 K | 0.01262660 |
+| P4 Run 1 | **0.01217930** |
+
+P4 improved on P3 in all five scenarios, with **10.44% lower mean loss**.
+The fresh V23 rollout matched the archived P3 baseline scenario by scenario.
+The training difference between guarded and fixed −2 K was small; this
+comparison does not establish that the heat guard itself is responsible for
+the validation gain.
+
+See [checkpoint](results/run1/best.json),
+[training history](results/run1/history.json), and
+[paired validation](results/run1/evaluation_validation_864steps.json).
