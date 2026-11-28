@@ -76,3 +76,28 @@ rerunning the saved P3 checkpoint, for a **4.33%** improvement and wins
 in four of five cases. The fixed −1 K control scored 0.03179152, effectively
 tied with P4 on that building. See the
 [held-out report](results/run1/evaluation_test_864steps.json).
+
+## Acceptance gate and follow-up probes
+
+The hard gate is a 15% reduction from P3 on the same 864-step validation,
+or loss at most **0.0115596061**. Below 0.010 is the stretch target. Run 1
+did not clear the hard gate.
+
+A separate train-only refinement chose −6 K with the same heat guard,
+but validation regressed to 0.01271673: stronger cooling did not transfer
+to Phoenix or Singapore. A subsequent development sweep gave:
+
+| Validation-only probe | Mean loss |
+|---|---:|
+| −3 K | 0.01229932 |
+| −4 K | 0.01203067 |
+| −2 K and fan-pressure reduction up to 150 Pa | 0.01266353 |
+| −3 K and fan-pressure reduction up to 200 Pa | 0.01253680 |
+
+All probes retained the 0.5 K heat guard. The pressure probe was limited
+to running AHUs with no VAV damper more than 65% open and did not reduce
+pressure below the V23 minimum. The −4 K probe was best numerically
+(11.54% below P3), but was checked on validation as a development probe,
+not as an independent result. None met 15%; none was promoted or tested
+on Building 8. The original Run 1 checkpoint remains unchanged.
+[Per-scenario probe records](results/run1/development_probes.json)
