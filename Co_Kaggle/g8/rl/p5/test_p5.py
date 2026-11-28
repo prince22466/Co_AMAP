@@ -100,13 +100,22 @@ class TestP5(unittest.TestCase):
             root = Path(directory)
             args = SimpleNamespace(directions=2, seed=5, sigma=.2, learning_rate=.1,
                                    train_steps=16, eval_steps=8, validate_every=2,
-                                   resume=False, out=root, updates=1)
+                                   resume=False, init_checkpoint=None, out=root, updates=1)
             train(args, None, root, groups)
             saved = json.loads((root / "best.json").read_bytes())
             self.assertEqual(saved["update"], 1)
             replay = fake_rollout((root, groups["validation"][0], 8, 42,
                                    ResidualActor(tuple(saved["weights"]))))
             self.assertAlmostEqual(saved["validation_loss"], replay["mean_loss"])
+            # A new run evaluates the supplied weights before using them.
+            args.init_checkpoint = root / "best.json"
+            args.out = root / "warm"
+            args.out.mkdir()
+            train(args, None, root, groups)
+            warm = json.loads((args.out / "history.json").read_bytes())
+            self.assertIsNotNone(warm["init_checkpoint_sha256"])
+            self.assertLessEqual(warm["best"]["validation_loss"], saved["validation_loss"])
+            self.assertNotEqual(warm["current_weights"], saved["weights"])
 
     def test_training_resume_and_fallback(self):
         groups = split_scenarios(discover_scenarios(default_data_root()))
@@ -120,7 +129,7 @@ class TestP5(unittest.TestCase):
 
         with TemporaryDirectory() as directory, patch("Co_Kaggle.g8.rl.p5.train.rollout", fake_rollout):
             options = dict(directions=2, seed=5, sigma=.2, learning_rate=.1, train_steps=16,
-                           eval_steps=8, validate_every=1, resume=False)
+                           eval_steps=8, validate_every=1, resume=False, init_checkpoint=None)
             root = Path(directory)
             args = SimpleNamespace(**options, out=root, updates=1)
             train(args, None, root, groups)

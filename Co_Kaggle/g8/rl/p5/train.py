@@ -37,9 +37,17 @@ def evaluate(pool, root, actors, cases, steps, seeds):
     return rows
 
 
-def checkpoint(weights, update, rows):
+def load_actor(path):
+    raw = path.read_bytes()
+    saved = json.loads(raw)
+    if saved["signature"] != SIGNATURE:
+        raise ValueError("Invalid P5 checkpoint")
+    return ResidualActor(tuple(saved["weights"])), saved, hashlib.sha256(raw).hexdigest()
+
+
+def checkpoint(weights, update, rows, origin="training"):
     return {"signature": SIGNATURE, "weights": list(weights), "update": update,
-            "validation_loss": mean_loss(rows), "validation_steps": rows[0]["steps"]}
+            "validation_loss": mean_loss(rows), "validation_steps": rows[0]["steps"], "origin": origin}
 
 
 def score(split, anchor, selected):
@@ -80,10 +88,20 @@ def train(args, pool, root, groups):
     else:
         print(f"Replaying P4 initialization on {len(validation)} validation cases...", flush=True)
         anchor, = evaluate(pool, root, [ResidualActor()], validation, args.eval_steps, eval_seeds)
-        initial = checkpoint(ResidualActor().weights, 0, anchor)
+        initial = checkpoint(ResidualActor().weights, 0, anchor, "p4")
+        initial_rows = anchor
+        initial_digest = None
+        if args.init_checkpoint:
+            actor, _, initial_digest = load_actor(args.init_checkpoint)
+            if any(actor.weights):
+                trial, = evaluate(pool, root, [actor], validation, args.eval_steps, eval_seeds)
+                if mean_loss(trial) < initial["validation_loss"]:
+                    initial = checkpoint(actor.weights, 0, trial, "init_checkpoint")
+                    initial_rows = trial
         state = {"signature": SIGNATURE, "config": config, "anchor": anchor,
                  "current_weights": initial["weights"], "best": initial, "updates": [],
-                 "best_evaluation": score("validation", anchor, anchor)}
+                 "init_checkpoint_sha256": initial_digest,
+                 "best_evaluation": score("validation", anchor, initial_rows)}
         save_json(state_path, state)
     if len(state["updates"]) > args.updates:
         raise ValueError("--updates is the total update count, including completed updates")
@@ -146,6 +164,7 @@ def main():
     parser.add_argument("--data-root", type=Path, default=default_data_root())
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resume", action="store_true")
+    mode.add_argument("--init-checkpoint", type=Path, help="Seed a new run from a trained P5 actor")
     mode.add_argument("--checkpoint", type=Path)
     parser.add_argument("--split", choices=("validation", "test"), default="validation")
     parser.add_argument("--updates", type=int, default=10)
@@ -180,17 +199,13 @@ def main():
         if not args.checkpoint:
             train(args, pool, root, groups)
             return
-        raw = args.checkpoint.read_bytes()
-        saved = json.loads(raw)
-        if saved["signature"] != SIGNATURE:
-            raise ValueError("Invalid P5 checkpoint")
-        actor = ResidualActor(tuple(saved["weights"]))
+        actor, saved, digest = load_actor(args.checkpoint)
         actors = list(dict.fromkeys([ResidualActor(), actor]))
         cases = groups[args.split]
         rows = evaluate(pool, root, actors, cases, args.eval_steps,
                         range(EVAL_SEED, EVAL_SEED + len(cases)))
         report = score(args.split, rows[0], rows[-1])
-        report.update(checkpoint_sha256=hashlib.sha256(raw).hexdigest(), update=saved["update"])
+        report.update(checkpoint_sha256=digest, update=saved["update"])
         save_json(dest, report)
         print(f"{args.split} loss={report['vs_p4']['rl_loss']:.8f} "
               f"delta_vs_p4={report['vs_p4']['delta']:+.8f}", flush=True)
