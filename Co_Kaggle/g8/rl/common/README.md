@@ -1,8 +1,8 @@
 # Shared RL infrastructure
 
-Both P1 and P2 depend on this package; neither should import the other's
-implementation. Future profile-based models can supply their own model factory
-and training algorithm.
+P1–P4 use this package without importing one another's implementation.
+Profile-based learners can supply their own model factory and training algorithm;
+P4 uses only the simulator and evaluation helpers.
 
 - profiles.py: V23 operating profile definitions, controller adapter, features.
 - rollout.py: fresh simulator environment, ordered process-based dispatch,
@@ -10,7 +10,9 @@ and training algorithm.
   stochastic macro-step trajectory collection, model snapshots.
 - evaluation.py: building-disjoint split, paired raw loss, initial baseline
   parity checks, atomic JSON reporting.
-- requirements.txt: shared PyTorch dependency; simulator dependencies remain in P0.
+- simulator.py: load the original V23 notebook, validate actions, find scenarios,
+  and decompose the official reward.
+- requirements.txt: additional PyTorch dependencies for profile-based learners.
 
 The rollout task tuple is (data_root, scenario, steps, interval, weights, mode,
 seed). Supply a top-level, picklable model factory to rollout; its model returns
@@ -20,6 +22,5 @@ returns raw macro-step trajectory and bootstrap, with explicit gamma and
 reward_scale; P1 computes GAE outside this package. Dispatch requires a
 picklable worker; it preserves input order and per-scenario seeds.
 
-P0 remains the underlying official simulator benchmark, controller loader and
-reward metric implementation. It does not depend on common or PyTorch.
-P1's legacy imports, CLI, checkpoint signature and tensor keys remain compatible.
+The shared helpers do not import versioned RL code. P0’s benchmark and
+existing RL entry points remain unchanged.
