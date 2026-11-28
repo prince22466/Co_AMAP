@@ -33,10 +33,12 @@ Both evaluation buildings use public weather traces for Atlanta, Denver, Fairban
 
 ## Reproduce the Run 2 results
 
-Run from the repository root in Python 3.12. Use a new output directory for each command.
+Run from the repository root in Python 3.12. Use a new output directory for each command. P4 code uses only this package
+and `rl/common`, plus the shipped V23 notebook and simulator assets. It does
+not need P0–P3 code or PyTorch to reproduce the published result.
 
 ```sh
-python -m pip install -r Co_Kaggle/g8/rl/p0/requirements-simulator.txt
+python -m pip install -r Co_Kaggle/g8/rl/common/requirements-simulator.txt
 python -m unittest Co_Kaggle.g8.rl.p4.test_ahu Co_Kaggle.g8.rl.p4.test_p4 -v
 
 python -m Co_Kaggle.g8.rl.p4.train_ahu --checkpoint Co_Kaggle/g8/rl/p4/results/run2_ahu/best.json --out p4_val --split validation --workers 4

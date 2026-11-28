@@ -10,7 +10,7 @@ from multiprocessing import get_context
 from pathlib import Path
 
 from ..common.evaluation import comparison, save_json, split_scenarios
-from ..p0.benchmark import default_data_root, discover_scenarios, verify_training_manifest
+from ..common.simulator import default_data_root, discover_scenarios, verify_training_manifest
 from .ahu import AdaptiveSAT, FLOW_POLICIES, FlowReset, SAT_POLICIES
 from .train import evaluate
 

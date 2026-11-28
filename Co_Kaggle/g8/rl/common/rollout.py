@@ -12,9 +12,12 @@ import numpy as np
 import torch
 from torch.distributions import Categorical
 
-from ..p0.controllers import load_controller, validate_action
-from ..p0.metrics import weighted_losses
-from ..p0.runner import simulator_working_directory
+from .simulator import (
+    load_controller,
+    validate_action,
+    weighted_losses,
+    simulator_working_directory,
+)
 from .profiles import ProfileController, PROFILES
 
 

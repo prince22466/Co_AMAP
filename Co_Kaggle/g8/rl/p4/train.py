@@ -18,10 +18,15 @@ import tempfile
 import numpy as np
 
 from ..common.evaluation import assert_initial_parity, comparison, save_json, split_scenarios
-from ..p0.benchmark import default_data_root, discover_scenarios, verify_training_manifest
-from ..p0.controllers import load_controller, validate_action
-from ..p0.metrics import weighted_losses
-from ..p0.runner import simulator_working_directory
+from ..common.simulator import (
+    default_data_root,
+    discover_scenarios,
+    load_controller,
+    simulator_working_directory,
+    validate_action,
+    verify_training_manifest,
+    weighted_losses,
+)
 from .model import COMPACT_POLICIES, FIXED_CONTROL, POLICIES, Residual, select_policy
 
 SIGNATURE = "g8.p4.v23.sat-residual.v1"

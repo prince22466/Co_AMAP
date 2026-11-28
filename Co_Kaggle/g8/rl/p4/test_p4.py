@@ -1,3 +1,5 @@
+import ast
+from pathlib import Path
 import unittest
 from unittest.mock import Mock
 
@@ -7,6 +9,21 @@ from .model import POLICIES, Residual, select_policy
 
 
 class ResidualTests(unittest.TestCase):
+    def test_p4_and_common_do_not_import_earlier_versions(self):
+        root = Path(__file__).resolve().parent.parent
+        legacy = {"p0", "p1", "p2", "p3"}
+        for package in ("p4", "common"):
+            for path in (root / package).glob("*.py"):
+                if path.name.startswith("test_"):
+                    continue
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                    if isinstance(node, (ast.Import, ast.ImportFrom)):
+                        modules = [entry.name for entry in node.names]
+                        if isinstance(node, ast.ImportFrom):
+                            modules.append(node.module or "")
+                        for module in modules:
+                            self.assertFalse(legacy.intersection(module.split(".")), str(path))
+
     def setUp(self):
         self.original = {
             "continuous_action": np.array([0.2, -0.95, 0.3, 0.5], dtype=np.float32),

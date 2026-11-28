@@ -34,14 +34,18 @@ These pressure probes only reduced pressure on running air handlers when no serv
 
 ## Run 1 reproduction and simulator version
 
-Use the [README environment](README.md#reproduce-the-run-2-results). Install the [shared RL requirements](../common/requirements.txt) as well if rerunning P3 (it uses PyTorch). From the repository root:
+Use the [README environment](README.md#reproduce-the-run-2-results). From the repository root:
 
 ```sh
 python -m Co_Kaggle.g8.rl.p4.train --out p4_run1 --steps 864 --workers 4 --train-cache Co_Kaggle/g8/rl/p4/fixtures/pilot_train_864.json
-python -m Co_Kaggle.g8.rl.p3.train --checkpoint Co_Kaggle/g8/rl/p3/results/run1/best.pt --out p3_val --split validation --steps 864 --workers 1
-python -m Co_Kaggle.g8.rl.p4.train --checkpoint p4_run1/best.json --out p4_run1_val --split validation --steps 864 --workers 4 --p3-evaluation p3_val/evaluation_validation_864steps.json
+python -m Co_Kaggle.g8.rl.p4.train --checkpoint p4_run1/best.json --out p4_run1_val --split validation --steps 864 --workers 4
 ```
 
-Omit the cache for the full 20-case Run 1 training screen. For the three-day Building 8 comparison, use `--split test` on both evaluation commands and pass the matching P3 test report. Use a fresh output directory each time. The earlier Run 1 entry point also supports `--full` to evaluate to simulator termination; the published comparisons are three days.
+Omit the cache for the full 20-case Run 1 training screen. Use `--split test`
+for Building 8 and a fresh output directory each time. If you already have a
+matching P3 evaluation JSON, `--p3-evaluation PATH` adds the comparison; it is
+not needed to run P4. The published reports already include the paired P3 rows.
+The earlier Run 1 entry point also supports `--full` to evaluate to simulator
+termination; the published comparisons are three days.
 
 Run 2 reports pair P3 and P4 Run 1 rows using the same scenarios and seeds. The vendored simulator and scenario tree is `dfa50efee6c8b5b93bb16e7d1f293e713d5b6f2b`. The [upstream airflow-weighted return-air correction](https://github.com/smart-buildings-2026/starter-kit/pull/3) is absent from that tree. Run 2 was not measured against the correction, on full episodes, or on Kaggle.
