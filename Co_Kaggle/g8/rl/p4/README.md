@@ -101,3 +101,45 @@ pressure below the V23 minimum. The −4 K probe was best numerically
 not as an independent result. None met 15%; none was promoted or tested
 on Building 8. The original Run 1 checkpoint remains unchanged.
 [Per-scenario probe records](results/run1/development_probes.json)
+
+## Run 2: per-air-handler cooling policy
+
+The five-case training search shortlisted policies for Building 5
+validation. Validation selected a **0.45 K earlier internal cooling target**
+while comfort is active or approaching, alongside a bounded per-air-handler
+supply-air residual and the existing 0.5 K heat guard. The earlier target is
+used inside V23's planner; it does not modify thermostat observations, the
+simulator schedule, or the reward. The pressure-reset variants are available
+for experiments but are **not** in the selected checkpoint.
+
+| Split (5 cases, 864 steps each) | P3 Run 1 | P4 Run 1 | P4 Run 2 | Run 2 vs P3 |
+|---|---:|---:|---:|---:|
+| Building 5 validation | 0.01359954 | 0.01217930 | **0.01125275** | **17.26% lower** |
+| Building 8 test | 0.03323569 | 0.03179793 | **0.03008074** | **9.49% lower** |
+
+Run 2 clears the 15% local validation gate; it does not meet the 0.010
+stretch target or deliver 15% on Building 8. It improved four validation
+cases and three held-out cases. Phoenix regressed on validation, and
+Atlanta and Fairbanks regressed on Building 8. Lower comfort loss more
+than offset increases in weighted energy and carbon loss on both splits.
+The 0.85 K margin ranked better on training but failed to transfer to
+validation; it was not promoted.
+
+The reports use paired P3 and P4 Run 1 rows on the same seeds and
+scenarios. All used the vendored simulator and scenario tree
+`dfa50efee6c8b5b93bb16e7d1f293e713d5b6f2b`. The upstream
+[airflow-weighted return-air correction](https://github.com/smart-buildings-2026/starter-kit/pull/3)
+is not in this tree. Full episodes, that correction, and hosted scoring
+were not evaluated for Run 2.
+
+```sh
+python -m unittest Co_Kaggle.g8.rl.p4.test_ahu -v
+python -m Co_Kaggle.g8.rl.p4.train_ahu --family sat --out p4_fit --workers 4
+python -m Co_Kaggle.g8.rl.p4.train_ahu --select-from p4_fit/history.json --out p4_selected --workers 4
+python -m Co_Kaggle.g8.rl.p4.train_ahu --checkpoint Co_Kaggle/g8/rl/p4/results/run2_ahu/best.json --out p4_eval --split test --workers 4
+```
+
+[Checkpoint](results/run2_ahu/best.json) ·
+[Training and validation selection](results/run2_ahu/history.json) ·
+[Paired validation](results/run2_ahu/evaluation_validation_864steps.json) ·
+[Paired held-out test](results/run2_ahu/evaluation_test_864steps.json).
