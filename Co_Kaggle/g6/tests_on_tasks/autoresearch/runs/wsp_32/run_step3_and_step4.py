@@ -1,13 +1,14 @@
 """Orchestrate Step 3 (expanded discovery03 + native replay) & Step 4 (selective FFN + GeGLU harvest & native screen)."""
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 from provision_and_step2 import CLI, HERE, SESSION, remote_exec, upload_verified
 
 
-def run_remote_stage(tag: str, bash_cmd: str, timeout_sec: int = 2400) -> str:
+def run_remote_stage(tag: str, bash_cmd: str, timeout_sec: int = 2400, *, reuse_completed: bool = False) -> str:
     log_path = f"/content/wsp/{tag}.log"
     done_path = f"/content/wsp/{tag}.rc"
     pid_path = f"/content/wsp/{tag}.pid"
@@ -16,6 +17,7 @@ import os, subprocess
 from pathlib import Path
 r = Path('/content/wsp')
 pidf = Path({pid_path!r})
+done = Path({done_path!r})
 already_alive = False
 if pidf.is_file():
     try:
@@ -25,8 +27,8 @@ if pidf.is_file():
         print('Already running', {tag!r}, 'PID', old_pid)
     except Exception:
         pass
-if not already_alive:
-    done = Path({done_path!r})
+already_completed = {reuse_completed!r} and done.is_file() and done.read_text().strip() == '0'
+if not already_alive and not already_completed:
     if done.exists():
         done.unlink()
     env = dict(os.environ, PATH=f"{{r/'eval_env/bin'}}:" + os.environ['PATH'],
@@ -60,7 +62,9 @@ if done.is_file() and done.read_text().strip() != '':
         # Print one-line heartbeat
         lines = [l for l in st.splitlines() if l.strip() and l != "WSP_OK"]
         if lines:
-            print(f"[{tag}] {lines[-1][:140]}", flush=True)
+            encoding = sys.stdout.encoding or "utf-8"
+            tail = lines[-1][:140].encode(encoding, errors="replace").decode(encoding)
+            print(f"[{tag}] {tail}", flush=True)
         time.sleep(20)
     raise TimeoutError(f"Stage {tag} timed out after {timeout_sec}s")
 

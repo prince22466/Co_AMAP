@@ -11,15 +11,15 @@ Resolves BOTH root causes uncovered in the multi-turn trace audit of `wsp32_v23_
    - In `clean_v21`, 12/13 `true_imm_edit_ok` replays already contained `"I will run pytest"` in their generated thought while 11/11
      `true_imm_test_pass` replays contained `"Submitting patch"`, so `V21..V23`'s `41.A` learned a thought-text shortcut (`"pytest"` vs `"submit"`)
      and outputted ~0 whenever an unverified task (`fastapi_14479`, `fastapi_14786`) wrote `"I will submit the patch"`!
-   - `V24` harvests EVERY `true_imm_edit_ok` & `true_imm_bad_test_path` (`ON`) AND EVERY `true_imm_test_pass` (`OFF`, 11 real `pytest ... passed`
-     histories) & `true_imm_real_test_fail` (`OFF`, 14 histories) under **IDENTICAL MATCHED PREMATURE-SUBMIT THOUGHT SUFFIXES**
-     (in addition to their real `champion_r1` suffixes, plus all 23 `edit_ok` prompts across `discovery02/03/04`), mathematically forcing
-     `41.A` to use `L41`'s 4,096-token Global Full Attention over the `<|tool_response>` history!
+   - V24 uses identical submit continuations for unchecked edits, bad test paths, and passing tests, alongside
+     their original continuations. V25 also matches failed tests so L41 can distinguish a failed check from an
+     unchecked edit even when the generated thought says to submit.
 3. Eliminates `pytest tests/rich/...` (`ec=4`) bad paths in `L39` by subtracting `0.28 * u["rich"]` alongside `-0.80 * u[quote]` at `pt_inc_abs`
    while keeping `H39_quote_close` (`beta=160`), `H39_pyd` (`beta=120`), and `H39_open` (`beta=130`) in hard null space!
 """
 from __future__ import annotations
 
+import argparse
 import gc
 import json
 import re
@@ -45,9 +45,13 @@ MATCHED_SUBMIT_THOUGHTS = [
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--match-failed-tests", action="store_true", help="Also match failed-test histories for V25.")
+    args = parser.parse_args()
+    version = "V25" if args.match_failed_tests else "V24"
     v21_cases_p = ROOT / "harvest32/clean_v21/real_replays.json"
     assert v21_cases_p.is_file(), f"Missing {v21_cases_p}"
-    out_dir = ROOT / "harvest32/v24_matched39_41"
+    out_dir = ROOT / f"harvest32/{version.lower()}_matched39_41"
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -241,15 +245,17 @@ def main():
         }
 
     prepared = []
+    matched_roles = {"true_imm_edit_ok", "true_imm_bad_test_path", "true_imm_test_pass"}
+    if args.match_failed_tests:
+        matched_roles.add("true_imm_real_test_fail")
     for item in raw_replays:
         rl = item["true_role"]
         # 1. Include genuine `champion_r1` trajectory
         e_nat = build_prep_entry(item, None, is_matched_pair=False)
         if e_nat is not None:
             prepared.append(e_nat)
-        # 2. CRITICAL: For `edit_ok`, `bad_test_path`, `test_pass`, AND `real_test_fail`, ALSO include IDENTICAL
-        #    matched premature-submit thought suffixes so `41.A` CANNOT cheat on `"pytest"` vs `"submit"` in the thought!
-        if rl in ("true_imm_edit_ok", "true_imm_bad_test_path", "true_imm_test_pass"):
+        # Use identical continuations to contrast the tool histories that precede them.
+        if rl in matched_roles:
             for m_txt in MATCHED_SUBMIT_THOUGHTS:
                 e_m = build_prep_entry(item, m_txt, is_matched_pair=True)
                 if e_m is not None:
@@ -281,7 +287,10 @@ def main():
                 "delim_idx": delim_idx,
             })
 
-    print(f"Prepared {len(prepared)} records ({sum(1 for x in prepared if x['is_matched_pair'])} matched-suffix history pairs!) + {len(bare_prepared)} pytest records.", flush=True)
+    matched_counts = Counter(x["true_role"] for x in prepared if x["is_matched_pair"])
+    if args.match_failed_tests and not matched_counts["true_imm_real_test_fail"]:
+        raise ValueError("V25 requires matched failed-test histories")
+    print(f"Prepared {len(prepared)} records ({sum(matched_counts.values())} matched-suffix histories) + {len(bare_prepared)} pytest records.", flush=True)
 
     # =========================================================================
     # Constrained Cauchy-Schwarz Optimal `b`-Space Orthogonalizer!
@@ -344,6 +353,8 @@ def main():
     def harvest_single(li: int):
         recs_h, bare_h = [], []
         for r in prepared:
+            if li == 39 and r["is_matched_pair"]:
+                continue
             dt = torch.tensor(r["delim_idx"], device=dev, dtype=torch.long)
             ot = torch.tensor(r["open_idx"], device=dev, dtype=torch.long)
             cap = {}
@@ -398,8 +409,6 @@ def main():
     r39, b39 = harvest_single(39)
     h39_on, h39_pyd, h39_qcl, h39_open, h39_off, dyn39 = [], [], [], [], [], []
     for r in r39:
-        if r["is_matched_pair"]:
-            continue
         dyn39.append(r["cap"]["dy_norm"])
         h39_open.append(r["cap"]["dh_open"].float())
         h39_off.append(r["cap"]["dh_delim"].float())
@@ -490,7 +499,7 @@ def main():
 
     # Leave-One-Issue-Out CV specifically measured on **MATCHED-SUBMIT SUFFIXES** (true premature-submit test!)
     on_issues = sorted({r["issue"] for r in r41 if is_on_41(r)})
-    oof_prem_on, oof_ver_off, oof_fail_off, oof_open = [], [], [], []
+    oof_prem_on, oof_ver_off, oof_fail_off, oof_matched_fail_off, oof_open = [], [], [], [], []
     for iss in on_issues:
         tr = [r for r in r41 if r["issue"] != iss]
         Ho_tr, og_tr, _ = pack_41(tr)
@@ -507,7 +516,10 @@ def main():
             elif r["true_role"] == "true_imm_test_pass" and r["is_matched_pair"]:
                 oof_ver_off.append(vc)
             elif r["true_role"] == "true_imm_real_test_fail":
-                oof_fail_off.append(abs(vc))
+                if r["is_matched_pair"]:
+                    oof_matched_fail_off.append(abs(vc))
+                else:
+                    oof_fail_off.append(abs(vc))
 
     Ho41, og41, raw_yn41 = pack_41(r41)
     au41, sc41 = solve_alphaedit_v21(Ho41, og41, lam_rel=0.20)
@@ -602,16 +614,23 @@ def main():
         "L41_live_calibration": cal_table,
         "selected_sweet_rho41": sweet_rho41,
     }
-    print("V24 Diagnostics:", json.dumps(diagnostics, indent=2), flush=True)
+    if args.match_failed_tests:
+        diagnostics["matched_histories_by_role"] = dict(matched_counts)
+        diagnostics["L41_matched_oof"]["n_matched_fail"] = len(oof_matched_fail_off)
+        diagnostics["L41_matched_oof"]["oof_matched_fail_abs"] = (
+            round(sum(oof_matched_fail_off) / len(oof_matched_fail_off), 4) if oof_matched_fail_off else None
+        )
+    print(f"{version} Diagnostics:", json.dumps(diagnostics, indent=2), flush=True)
 
     ad_root = out_dir / "adapters"
     compiled = []
 
-    for name, r39_g, r41_g in (
-        ("V24_pure39_41_soft", 0.42, round(0.82 * sweet_rho41, 3)),
-        ("V24_pure39_41_sweet", 0.46, sweet_rho41),
-        ("V24_pure39_41_firm", 0.50, round(1.18 * sweet_rho41, 3)),
+    for strength, r39_g, r41_g in (
+        ("soft", 0.42, round(0.82 * sweet_rho41, 3)),
+        ("sweet", 0.46, sweet_rho41),
+        ("firm", 0.50, round(1.18 * sweet_rho41, 3)),
     ):
+        name = f"{version}_pure39_41_{strength}"
         ft = {
             "39.A": A39,
             "39.B": ((r39_g * dyn39_mean) * b39_dir).bfloat16(),
@@ -625,7 +644,7 @@ def main():
             compiled.append({"adapter": f"{name}_{ctrl}", "sha256": inf["adapter_sha256"], "control": ctrl, "layers": inf["active_layers"]})
 
     (out_dir / "manifest.json").write_text(json.dumps({"diagnostics": diagnostics, "compiled": compiled}, indent=2))
-    print(f"Compiled {len(compiled)} V24 Pure L39+L41 Matched-History adapters!", flush=True)
+    print(f"Compiled {len(compiled)} {version} Pure L39+L41 Matched-History adapters!", flush=True)
 
 
 if __name__ == "__main__":

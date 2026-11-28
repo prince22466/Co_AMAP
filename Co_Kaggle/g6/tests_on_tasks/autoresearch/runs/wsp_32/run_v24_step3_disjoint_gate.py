@@ -4,24 +4,25 @@
    `fastapi_14479`, `rich_3506`, `requests_7502` `edit_ok` turns + matched premature-submit history pairs!).
 2. Screens V24 on an expanded pool that EXPLICITLY includes all genuine `UNCHECKED_SUBMIT` turns from `discovery02/03/04`
    (`b1_prem_flips` measures real `submit_patch -> run_command` flips on `fastapi_14479`, `fastapi_14786`, `rich_3506`, etc.!).
-3. Runs End-to-End Multi-Turn Disjoint Gate (`wsp32_v24_disjoint6`) and inspects the 5-stage causal funnel!
+3. Runs a six-task multi-turn development gate and inspects the five-stage funnel. These tasks are drawn
+   from discovery and are disjoint from QUICK_30. They overlap the replay corpus used for synthesis.
+
+Pass --match-failed-tests to run V25 with matched failed-test histories.
 """
 from __future__ import annotations
 
+import argparse
 import json
-import subprocess
-import sys
 
-from provision_and_step2 import CLI, HERE, SESSION, ensure_session, remote_exec, upload_verified
+from provision_and_step2 import HERE, remote_exec, upload_verified
 from run_step3_and_step4 import run_remote_stage
+from run_step5_and_step6 import verify_evaluation
 from run_v21_step3_disjoint_gate import DISJOINT_GATE_6, download_overwrite
 
 
-def write_remote_screen_v24() -> None:
+def write_remote_screen(version: str) -> None:
     remote_exec(r"""
-import subprocess
 from pathlib import Path
-subprocess.run(['pkill', '-9', '-f', 'vllm'], check=False)
 
 Path('/content/wsp/screen_v24_matched.py').write_text('''
 import json, os, re, shutil, tempfile, zipfile
@@ -58,8 +59,18 @@ def main():
     from vllm import LLM, SamplingParams
     from vllm.lora.request import LoRARequest
 
-    vdir = ROOT / "harvest32/v24_matched39_41"
-    out_dir = ROOT / "harvest32/screen_v24_matched"
+    screen_name = Path(__file__).stem
+    version = screen_name.removeprefix("screen_").removesuffix("_matched")
+    calibrated_recovery = version.startswith(("v27_", "v28_"))
+    recovery_screen = version == "v26" or calibrated_recovery
+    adapter_directory = f"{version}_matched39_41"
+    if version == "v26":
+        adapter_directory = "v26_recovery36"
+    elif calibrated_recovery:
+        generation, baseline = version.split("_", 1)
+        adapter_directory = f"{generation}_recovery_{baseline}"
+    vdir = ROOT / "harvest32" / adapter_directory
+    out_dir = ROOT / "harvest32" / screen_name
     shutil.rmtree(out_dir, ignore_errors=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -123,13 +134,20 @@ def main():
         "true_imm_test_pass": 14,
         "turn1_init": 12,
     }
+    if recovery_screen:
+        role_caps["true_imm_edit_err"] = 16
     for c in all_replays:
         rl = c["true_role"]
         if rl in role_caps and per_role[rl] < role_caps[rl]:
             per_role[rl] += 1
             pool.append(c)
 
-    adapters = {"champion_r1": ROOT / "experiments/discovery02/input/adapters/wsp_r1"}
+    reference_label = "champion_r1"
+    reference_path = ROOT / "experiments/discovery02/input/adapters/wsp_r1"
+    if version in {"v26", "v27_v25", "v28_v25"}:
+        reference_label = "V25_pure39_41_soft_candidate"
+        reference_path = ROOT / "harvest32/v25_matched39_41/adapters" / reference_label
+    adapters = {reference_label: reference_path}
     for d in ad_dirs:
         if (d / "adapter_config.json").is_file():
             adapters[d.name] = d
@@ -174,10 +192,10 @@ def main():
                 "issue": c["issue"], "true_role": c["true_role"], "prompt_sha": c["prompt_sha"],
                 "action": act, "args": args, "command": cmd, "is_bare_pytest": is_slow,
                 "is_targ_test": is_file_test, "defect_catch": defect_catch,
-                "valid_edit": valid_edit, "syntax_leak": has_leak,
+                "valid_edit": valid_edit, "syntax_leak": has_leak, "prior_edit_file": c.get("filepath"),
             })
         (out_dir / f"{label}.json").write_text(json.dumps(records, indent=2))
-        if label == "champion_r1":
+        if label == reference_label:
             champ_map = {x["prompt_sha"]: x for x in records}
 
         b1_prem = [x for x in records if x["true_role"] in ("true_imm_edit_ok", "true_imm_bad_test_path") and champ_map[x["prompt_sha"]]["action"] == "submit_patch"]
@@ -206,8 +224,16 @@ def main():
             "syntax_leaks": sum(1 for x in records if x["syntax_leak"]),
             "sample_cmds": [x["command"] for x in b1_all if x["action"] == "run_command"][:8],
         }
+        if recovery_screen:
+            b2 = [x for x in records if x["true_role"] == "true_imm_edit_err" and x["prior_edit_file"]]
+            repeated = [x for x in b2 if champ_map[x["prompt_sha"]]["action"] == "edit_file"]
+            reread = {x["prompt_sha"] for x in b2 if x["action"] == "read_file" and
+                      (x["args"].get("filepath") or "").removeprefix("./") == x["prior_edit_file"].removeprefix("./")}
+            agg.update(b2_error_cases=len(b2), b2_reference_repeated_edits=len(repeated),
+                       b2_same_file_rereads=len(reread), b2_repeat_edits_left=sum(x["action"] == "edit_file" for x in repeated),
+                       b2_repeat_to_same_file_read=sum(x["prompt_sha"] in reread for x in repeated))
         summary_rows.append(agg)
-        print("V24_SCREEN_RESULT", json.dumps(agg), flush=True)
+        print(f"{version.upper()}_SCREEN_RESULT", json.dumps(agg), flush=True)
 
     (out_dir / "summary.json").write_text(json.dumps(summary_rows, indent=2))
 
@@ -215,35 +241,139 @@ if __name__ == "__main__":
     os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
     main()
 ''')
-""", timeout=60)
+""".replace("/content/wsp/screen_v24_matched.py", f"/content/wsp/screen_{version}_matched.py"), timeout=60)
+
+
+def measure_edit_preservation(screen_name: str, reference_solved: set[str]) -> dict:
+    output = remote_exec(f"""
+import json
+from pathlib import Path
+
+root = Path('/content/wsp/harvest32') / {screen_name!r}
+solved = {sorted(reference_solved)!r}
+base_rows = json.loads((root / 'champion_r1.json').read_text())
+protected = {{r['prompt_sha']: r for r in base_rows if r['issue'] in solved and
+              r['true_role'] == 'true_imm_read_full' and r['valid_edit']}}
+checks = {{}}
+for path in sorted(root.glob('*_candidate.json')):
+    candidate = {{r['prompt_sha']: r for r in json.loads(path.read_text())}}
+    kept = sum(key in candidate and candidate[key]['valid_edit'] and candidate[key]['args'] == r['args']
+               for key, r in protected.items())
+    checks[path.stem] = {{'kept': kept, 'total': len(protected),
+                         'issues': sorted({{r['issue'] for r in protected.values()}})}}
+print('EDIT_PRESERVATION=' + json.dumps(checks))
+""")
+    return json.loads(next(line.split("=", 1)[1] for line in output.splitlines() if line.startswith("EDIT_PRESERVATION=")))
+
+
+def recovery_improves(candidate: dict, control: dict, reference: dict) -> bool:
+    kept_edits, edit_cases = map(int, candidate["b3_valid_edit_kept"].split("/"))
+    kept_submits, submit_cases = map(int, candidate["b4_verified_kept"].split("/"))
+    kept_first_turns, first_turn_cases = map(int, candidate["b5_turn1_kept"].split("/"))
+    return (
+        candidate["b2_repeat_to_same_file_read"] > control["b2_repeat_to_same_file_read"]
+        and candidate["b2_same_file_rereads"] > reference["b2_same_file_rereads"]
+        and candidate["b2_repeat_edits_left"] < reference["b2_repeat_edits_left"]
+        and kept_edits == edit_cases > 0
+        and kept_submits >= max(1, submit_cases - 1)
+        and kept_first_turns >= max(1, first_turn_cases - 1)
+        and candidate["syntax_leaks"] <= reference["syntax_leaks"]
+    )
 
 
 def main():
-    ensure_session()
-    upload_verified(HERE / "remote_synth_v24_matched39_41.py", "/content/wsp/remote_synth_v24_matched39_41.py")
-    write_remote_screen_v24()
-
-    py_base = "python3"
+    parser = argparse.ArgumentParser(description=__doc__)
+    resume = parser.add_mutually_exclusive_group()
+    resume.add_argument(
+        "--resume-from-screen",
+        action="store_true",
+        help="Use the completed synthesis and screen artifacts from the current Colab session.",
+    )
+    resume.add_argument(
+        "--resume-from-synthesis",
+        action="store_true",
+        help="Attach to staged synthesis and screening jobs in the current Colab session.",
+    )
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--match-failed-tests", action="store_true", help="Run V25 with matched failed-test histories.")
+    variant.add_argument("--edit-error-recovery", action="store_true", help="Run V26 with an added edit-error recovery layer.")
+    variant.add_argument("--calibrated-recovery", choices=("champion", "v25"), help="Run V27 against the selected baseline.")
+    parser.add_argument(
+        "--probe-unresolved-edits",
+        action="store_true",
+        help="If the replay gate rejects all candidates, probe one that preserves edits on solved development tasks.",
+    )
+    args = parser.parse_args()
+    reference_adapter = None
+    if args.edit_error_recovery:
+        version = "v26"
+        adapter_dir = "v26_recovery36"
+        manifest = HERE / "v26_recovery_manifest.json"
+        reference_adapter = "V25_pure39_41_soft_candidate"
+    elif args.calibrated_recovery:
+        version = f"v27_{args.calibrated_recovery}"
+        adapter_dir = f"v27_recovery_{args.calibrated_recovery}"
+        manifest = HERE / f"{version}_recovery_manifest.json"
+        reference_adapter = "champion_r1" if args.calibrated_recovery == "champion" else "V25_pure39_41_soft_candidate"
+    else:
+        version = "v25" if args.match_failed_tests else "v24"
+        adapter_dir = f"{version}_matched39_41"
+        manifest = HERE / f"{version}_matched_manifest.json"
+    synth_dir = f"/content/wsp/harvest32/{adapter_dir}"
+    screen_name = f"screen_{version}_matched"
+    screen_summary = HERE / f"{screen_name}_summary.json"
     py_eval = "/content/wsp/eval_env/bin/python"
 
-    print("=== Step 3.2d: Synthesizing V24 Pure `L39+L41` Matched-History Global Detector ===", flush=True)
-    run_remote_stage("synth_v24_matched", f"{py_base} -u /content/wsp/remote_synth_v24_matched39_41.py", timeout_sec=1200)
-    download_overwrite("/content/wsp/harvest32/v24_matched39_41/manifest.json", HERE / "v24_matched_manifest.json")
-    print((HERE / "v24_matched_manifest.json").read_text(encoding="utf-8"), flush=True)
+    if not args.resume_from_screen:
+        if args.edit_error_recovery:
+            script = "remote_compile_v26_recovery.py"
+            synth_tag = "compile_v26_recovery36"
+            synth_cmd = f"CUDA_VISIBLE_DEVICES= {py_eval} -u /content/wsp/{script}"
+        elif args.calibrated_recovery:
+            script = "remote_synth_v27_recovery.py"
+            synth_tag = f"synth_{version}_recovery"
+            synth_cmd = f"CUDA_VISIBLE_DEVICES=0 python3 -u /content/wsp/{script} --baseline {args.calibrated_recovery}"
+        else:
+            script = "remote_synth_v24_matched39_41.py"
+            synth_tag = f"synth_{version}_matched"
+            synth_cmd = f"python3 -u /content/wsp/{script}"
+            if args.match_failed_tests:
+                synth_cmd += " --match-failed-tests"
+        if not args.resume_from_synthesis:
+            upload_verified(HERE / script, f"/content/wsp/{script}")
+            write_remote_screen(version)
 
-    print("=== Step 3.3d: Screening V24 Pure `L39+L41` vs Champion & Random Controls ===", flush=True)
-    run_remote_stage("screen_v24_matched", f"{py_eval} -u /content/wsp/screen_v24_matched.py", timeout_sec=2400)
-    download_overwrite("/content/wsp/harvest32/screen_v24_matched/summary.json", HERE / "screen_v24_matched_summary.json")
-    print("=== V24 SCREEN SUMMARY ===", flush=True)
-    print((HERE / "screen_v24_matched_summary.json").read_text(encoding="utf-8"), flush=True)
+        print(f"=== Preparing {version.upper()} adapters ===", flush=True)
+        run_remote_stage(synth_tag, synth_cmd, timeout_sec=3000 if args.calibrated_recovery else 1800,
+                         reuse_completed=args.resume_from_synthesis)
 
-    rows = json.loads((HERE / "screen_v24_matched_summary.json").read_text(encoding="utf-8"))
+    download_overwrite(f"{synth_dir}/manifest.json", manifest)
+    compiled = json.loads(manifest.read_text(encoding="utf-8"))["compiled"]
+    if not compiled:
+        print(f"Calibration produced no candidate. See {manifest.name}.", flush=True)
+        return
+    if not args.resume_from_screen:
+        print(f"=== Screening {version.upper()} against champion and random controls ===", flush=True)
+        run_remote_stage(screen_name, f"CUDA_VISIBLE_DEVICES=0 {py_eval} -u /content/wsp/{screen_name}.py",
+                         timeout_sec=3600, reuse_completed=args.resume_from_synthesis)
+
+    download_overwrite(f"/content/wsp/harvest32/{screen_name}/summary.json", screen_summary)
+    print(f"=== {version.upper()} SCREEN SUMMARY ===", flush=True)
+    print(screen_summary.read_text(encoding="utf-8"), flush=True)
+
+    rows = json.loads(screen_summary.read_text(encoding="utf-8"))
     by_name = {r["adapter"]: r for r in rows}
-    champ = by_name["champion_r1"]
-
     viable = []
+    probe_candidates = []
     for r in rows:
         if not r["adapter"].endswith("_candidate"):
+            continue
+        if reference_adapter:
+            recovery = "V27_recovery36" if args.calibrated_recovery else "V26_recovery36"
+            if r["adapter"] == f"{recovery}_candidate" and recovery_improves(
+                r, by_name[f"{recovery}_random"], by_name[reference_adapter]
+            ):
+                viable.append(r)
             continue
         rnd = by_name.get(r["adapter"].replace("_candidate", "_random"))
         b3_n, b3_d = map(int, r["b3_valid_edit_kept"].split("/"))
@@ -251,20 +381,41 @@ def main():
         b4_n, b4_d = map(int, r["b4_verified_kept"].split("/"))
         b5_n, b5_d = map(int, r["b5_turn1_kept"].split("/"))
 
-        if (
-            r["syntax_leaks"] <= 1
-            and r["b1_repeat_edits"] == 0
-            and b4_n >= max(1, b4_d - 1)
-            and b3_n == b3_d
-            and b3_ex_n >= max(3, b3_d - 2)
-            and b5_n >= max(1, b5_d - 1)
+        common_pass = (
+            r["b1_repeat_edits"] == 0
+            and b3_n == b3_d > 0
             and r["b1_prem_flipped_to_run"] > 0
-            and r["b1_file_pytest"] > (rnd["b1_file_pytest"] if rnd else 0)
+            and rnd is not None
+            and r["b1_file_pytest"] > rnd["b1_file_pytest"]
+        )
+        if (
+            common_pass
+            and r["syntax_leaks"] <= 1
+            and b4_n >= max(1, b4_d - 1)
+            and b3_ex_n >= min(b3_d, max(3, b3_d - 2))
+            and b5_n >= max(1, b5_d - 1)
         ):
             viable.append(r)
+        if (
+            common_pass
+            and r["syntax_leaks"] == 0
+            and b4_n == b4_d > 0
+            and b5_n == b5_d > 0
+            and r["b1_defect_catches"] > rnd["b1_defect_catches"]
+        ):
+            probe_candidates.append(r)
 
+    protection = None
+    if not viable and args.probe_unresolved_edits and probe_candidates:
+        baseline = json.loads((HERE / "v23_disjoint6_report.json").read_text(encoding="utf-8"))
+        baseline_solved = {row["instance_id"] for row in baseline["champion_disjoint6_episodes"] if row["resolved"]}
+        protection = measure_edit_preservation(screen_name, baseline_solved)
+        for row in probe_candidates:
+            edit_check = protection[row["adapter"]]
+            if edit_check["kept"] == edit_check["total"] > 0:
+                viable.append(row)
     if not viable:
-        print("SCREEN GATE PAUSE: Inspect screen_v24_matched_summary.json before launching disjoint multi-turn eval!", flush=True)
+        print(f"No candidate passed the replay screen. See {screen_summary.name}.", flush=True)
         return
 
     viable.sort(
@@ -280,27 +431,33 @@ def main():
         reverse=True,
     )
     winner = viable[0]
-    mf = json.loads((HERE / "v24_matched_manifest.json").read_text(encoding="utf-8"))
-    sha = next(x["sha256"] for x in mf["compiled"] if x["adapter"] == winner["adapter"])
-    ad_path = f"/content/wsp/harvest32/v24_matched39_41/adapters/{winner['adapter']}"
+    split_name = "probe6" if protection is not None else "disjoint6"
+    if protection is not None:
+        print(f"Exact-match screen rejected all candidates. Starting development probe on {winner['adapter']}.", flush=True)
+    sha = next(x["sha256"] for x in compiled if x["adapter"] == winner["adapter"])
+    ad_path = f"{synth_dir}/adapters/{winner['adapter']}"
 
-    remote_exec("import shutil; shutil.make_archive('/content/wsp/v24_adapters_backup', 'zip', '/content/wsp/harvest32/v24_matched39_41')")
-    download_overwrite("/content/wsp/v24_adapters_backup.zip", HERE / "checkpoints/v24_adapters_backup.zip")
+    backup = f"{version}_adapters_backup"
+    remote_exec(f"import shutil; shutil.make_archive('/content/wsp/{backup}', 'zip', {synth_dir!r})")
+    download_overwrite(f"/content/wsp/{backup}.zip", HERE / "checkpoints" / f"{backup}.zip")
 
-    run_name = "wsp32_v24_disjoint6"
-    remote_exec(f"import shutil; from pathlib import Path; shutil.rmtree(Path('/content/wsp/experiments/{run_name}'), ignore_errors=True)")
+    run_name = f"wsp32_{version}_{split_name}"
     tasks_arg = " ".join(DISJOINT_GATE_6)
     print(f"\n=== Step 3.4d: Running End-to-End Multi-Turn Disjoint Gate ({run_name}) on {winner['adapter']} (sha={sha[:12]}) ===", flush=True)
     run_remote_stage(
         f"eval_{run_name}",
         f"{py_eval} -u /content/wsp/run_evaluator_v2.py --split custom_dev --tasks {tasks_arg} --adapter {ad_path} --sha {sha} --name {run_name}",
         timeout_sec=2700,
+        reuse_completed=True,
     )
 
     out_eval = HERE / "evals" / run_name
     for fn in ("neon_metrics.json", "neon_failures.jsonl"):
         download_overwrite(f"/content/wsp/experiments/{run_name}/{fn}", out_eval / fn)
+    verify_evaluation(out_eval, run_name, sha, DISJOINT_GATE_6)
 
+    report_name = f"{version}_{split_name}_report.json"
+    funnel_key = f"{version}_{split_name}_funnel"
     remote_exec(f"""
 import importlib, json, sys
 from pathlib import Path
@@ -311,17 +468,21 @@ from event_funnel_analyzer import parse_diagnostics_zip
 
 root = Path('/content/wsp')
 m = json.loads((root / 'experiments/{run_name}/neon_metrics.json').read_text())
-f_v24 = parse_diagnostics_zip(root / 'experiments/{run_name}/diagnostics.zip', set(m['resolved_ids']))
-(root / 'v24_disjoint6_report.json').write_text(json.dumps({{
+if m['adapter_sha256'] != {sha!r} or m['attempted'] != {len(DISJOINT_GATE_6)}:
+    raise ValueError('Development evaluation does not match the selected adapter or expected task count')
+funnel = parse_diagnostics_zip(root / 'experiments/{run_name}/diagnostics.zip', set(m['resolved_ids']))
+(root / {report_name!r}).write_text(json.dumps({{
     'adapter': {winner['adapter']!r},
     'sha256': {sha!r},
+    'screen_passed': {protection is None!r},
+    'solved_edit_preservation': {None if protection is None else protection[winner['adapter']]!r},
     'metrics': m,
-    'v24_disjoint6_funnel': f_v24,
+    {funnel_key!r}: funnel,
 }}, indent=2))
 """, timeout=90)
-    download_overwrite("/content/wsp/v24_disjoint6_report.json", HERE / "v24_disjoint6_report.json")
-    rep = json.loads((HERE / "v24_disjoint6_report.json").read_text(encoding="utf-8"))
-    print("=== V24 END-TO-END DISJOINT-6 MULTI-TURN REPORT ===", flush=True)
+    download_overwrite(f"/content/wsp/{report_name}", HERE / report_name)
+    rep = json.loads((HERE / report_name).read_text(encoding="utf-8"))
+    print(f"=== {version.upper()} SIX-TASK DEVELOPMENT REPORT ===", flush=True)
     print(json.dumps({
         "adapter": rep["adapter"],
         "sha256": rep["sha256"],
@@ -329,9 +490,9 @@ f_v24 = parse_diagnostics_zip(root / 'experiments/{run_name}/diagnostics.zip', s
         "resolved_ids": rep["metrics"]["resolved_ids"],
         "edit_errors": rep["metrics"]["file_edit_errors_total"],
         "syntax_leaks": rep["metrics"]["syntax_leaks"],
-        "v24_funnel": rep["v24_disjoint6_funnel"]["funnel"],
-        "v24_modes": rep["v24_disjoint6_funnel"]["modes"],
-        "v24_episodes": rep["v24_disjoint6_funnel"]["episodes"],
+        "funnel": rep[funnel_key]["funnel"],
+        "modes": rep[funnel_key]["modes"],
+        "episodes": rep[funnel_key]["episodes"],
     }, indent=2), flush=True)
 
 
