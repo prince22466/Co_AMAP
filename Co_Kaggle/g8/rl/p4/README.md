@@ -69,3 +69,10 @@ the validation gain.
 See [checkpoint](results/run1/best.json),
 [training history](results/run1/history.json), and
 [paired validation](results/run1/evaluation_validation_864steps.json).
+
+The frozen checkpoint was also evaluated on five Building 8 scenarios
+(864 steps each). P4 scored **0.03179793**, versus **0.03323569** from
+rerunning the saved P3 checkpoint, for a **4.33%** improvement and wins
+in four of five cases. The fixed −1 K control scored 0.03179152, effectively
+tied with P4 on that building. See the
+[held-out report](results/run1/evaluation_test_864steps.json).
