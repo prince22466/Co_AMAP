@@ -25,7 +25,7 @@ python -m Co_Kaggle.g8.rl.p5.train --init-checkpoint Co_Kaggle/g8/rl/p5/results/
 
 This command replays both P4 and the supplied pilot at startup and starts from the lower validation loss. Omit `--init-checkpoint` to learn from P4 directly. The default run performs 10 updates. Each evaluates three pairs of perturbed policies on four training cases for 864 five-minute steps per case. This uses **207,360 training steps** plus **up to 25,920 validation steps** (the P4 initialization and five candidate evaluations), plus 4,320 steps when evaluating a supplied initial checkpoint. The workers parallelize independent simulator episodes. The actor and optimizer use NumPy and run on CPU.
 
-Each completed update saves optimizer progress to `history.json` and the validation winner to `best.json`. To resume after interruption, replace `--init-checkpoint PATH` with `--resume` in the training command. To extend the run, add `--updates 20` for 20 total updates. Keep the data path, seed, horizons, optimizer settings and validation interval the same. An interrupted update repeats with the same scenarios, seeds and perturbations.
+Each completed update saves optimizer progress to `history.json` and the validation winner to `best.json`. To resume after interruption, replace `--init-checkpoint PATH` with `--resume` in the training command. To extend the run, add `--updates 20` for 20 total updates. Keep the data path, seed, horizons, optimizer settings and validation interval the same. An interrupted update repeats with the same scenarios, seeds and perturbations. If initialization stopped before the first history was saved, repeat the original command. A second writer targeting the same run or evaluation report exits before it can overwrite the first.
 
 ## What the model learns
 
@@ -52,7 +52,7 @@ python -m Co_Kaggle.g8.rl.p5.train --checkpoint Co_Kaggle/g8/rl/p5/results/run1/
 python -m Co_Kaggle.g8.rl.p5.train --checkpoint Co_Kaggle/g8/rl/p5/results/run1/best.json --out p5_test --split test --workers 4
 ```
 
-Both commands replay the winner and P4 with the same seeds. At the standard 864-step horizon the evaluator verifies the live P4 component losses against the archived per-case P4 results before comparing to the paired P3 Run 1 records from that archive. The evaluation JSON includes individual scenarios, score differences versus P4, fractional reduction versus P3, the 15% threshold, and whether the score is below 0.01. Shorter checks report only the live P4 comparison.
+Both commands replay the winner and P4 with the same seeds. At the standard 864-step horizon the evaluator verifies the live P4 total and component losses against the archived per-case P4 results before comparing to the paired P3 Run 1 records from that archive. The evaluation JSON includes individual scenarios, score differences versus P4, fractional reduction versus P3, the 15% threshold, and whether the score is below 0.01. Shorter checks report only the live P4 comparison.
 
 | Local benchmark (five traces each, lower is better) | P3 Run 1 | 15% target | P4 Run 2 reference |
 |---|---:|---:|---:|

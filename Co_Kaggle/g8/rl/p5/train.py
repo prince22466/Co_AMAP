@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import closing, contextmanager
 import hashlib
 import json
 from multiprocessing import get_context
 import os
 from pathlib import Path
+import sqlite3
 
 import numpy as np
 
@@ -25,6 +27,21 @@ EVAL_SEED = 42
 
 def read_json(path):
     return json.loads(path.read_bytes())
+
+
+@contextmanager
+def output_writer(destination):
+    # Hold an OS-backed lock through the existence check and all writes. SQLite
+    # releases it on process exit, including a crash, on Windows and POSIX.
+    lock_path = destination.with_name(f".{destination.stem}.p5-lock")
+    with closing(sqlite3.connect(lock_path, timeout=0)) as connection:
+        try:
+            connection.execute("BEGIN EXCLUSIVE")
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode == sqlite3.SQLITE_BUSY:
+                raise SystemExit(f"Another P5 process is writing {destination}") from None
+            raise
+        yield
 
 
 def evaluate(pool, root, actors, cases, steps, seeds):
@@ -55,20 +72,23 @@ def score(split, anchor, selected):
     if anchor[0]["steps"] != 864:
         return report
     path = REFERENCES / f"evaluation_{split}_864steps.json"
-    archive = read_json(path)
+    raw = path.read_bytes()
+    archive = json.loads(raw)
     if (archive["split"], archive["seed"], archive["full"]) != (split, EVAL_SEED, False):
         raise ValueError("Incompatible P3 benchmark metadata")
     paired = comparison(archive["rl"], anchor)
     # An archived P3 comparison is meaningful only if this installation can
     # reproduce the original P4 control on the same scenarios.
     for old, live in zip(paired["baseline"], paired["rl"]):
+        if not np.isclose(old["mean_loss"], live["mean_loss"], atol=1e-8, rtol=1e-6):
+            raise ValueError(f"P4 reference mismatch for {old['scenario']}/mean_loss")
         for key in ("comfort", "energy", "carbon"):
             if not np.isclose(old["loss_components"][key], live["loss_components"][key],
                               atol=1e-8, rtol=1e-6):
                 raise ValueError(f"P4 reference mismatch for {old['scenario']}/{key}")
     vs_p3 = comparison(archive["paired_p3"]["baseline"], selected)
     p3, p5 = vs_p3["baseline_loss"], vs_p3["rl_loss"]
-    return dict(report, reference_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+    return dict(report, reference_sha256=hashlib.sha256(raw).hexdigest(),
                 vs_p3=vs_p3, reduction_vs_p3=1 - p5 / p3, target_loss=.85 * p3,
                 meets_15_percent=p5 <= .85 * p3, below_001=p5 < .01)
 
@@ -172,7 +192,8 @@ def main():
     parser.add_argument("--train-steps", type=int, default=864)
     parser.add_argument("--eval-steps", type=int, default=864)
     parser.add_argument("--validate-every", type=int, default=2)
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seed", type=int, default=42,
+                        help="Training seed. Benchmark replays always use seeds 42–46.")
     parser.add_argument("--sigma", type=float, default=.18)
     parser.add_argument("--learning-rate", type=float, default=.35)
     parser.add_argument("--workers", type=int, default=4)
@@ -188,14 +209,19 @@ def main():
     groups = split_scenarios(scenarios)
     args.out.mkdir(parents=True, exist_ok=True)
     dest = args.out / f"evaluation_{args.split}_{args.eval_steps}steps.json"
-    if args.checkpoint:
-        if dest.exists():
-            parser.error(f"Output already exists: {dest}")
-    elif not args.resume and any((args.out / f).exists() for f in ("best.json", "history.json")):
-        parser.error("Existing run; choose a new directory or --resume")
+    history = args.out / "history.json"
     for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ.setdefault(var, "1")
-    with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
+    with output_writer(dest if args.checkpoint else history), ProcessPoolExecutor(
+        max_workers=args.workers, mp_context=get_context("spawn")
+    ) as pool:
+        if args.checkpoint and dest.exists():
+            parser.error(f"Output already exists: {dest}")
+        if args.resume and not history.is_file():
+            parser.error("No saved history in --out. If initialization was interrupted, "
+                         "repeat the original training command.")
+        if not args.checkpoint and not args.resume and (history.exists() or (args.out / "best.json").exists()):
+            parser.error("Existing run; choose a new directory or --resume")
         if not args.checkpoint:
             train(args, pool, root, groups)
             return

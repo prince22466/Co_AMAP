@@ -1,5 +1,7 @@
 import json
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -12,7 +14,7 @@ from ..common.simulator import default_data_root, discover_scenarios
 from ..p4.train_ahu import unpack
 from .learning import policy_step, sample_directions, scenario_batch
 from .model import ANCHOR, ResidualActor, SIZE, context
-from .train import REFERENCES, score, train
+from .train import REFERENCES, load_actor, output_writer, score, train
 
 
 class TestP5(unittest.TestCase):
@@ -31,6 +33,50 @@ class TestP5(unittest.TestCase):
             self.assertNotEqual(settings, ANCHOR)
         with self.assertRaises(ValueError):
             ResidualActor((float("nan"),) * SIZE)
+
+    def test_shipped_checkpoint_matches_paired_training_and_validation(self):
+        directory = Path(__file__).parent / "results" / "pilot"
+        actor, saved, _ = load_actor(directory / "best.json")
+        pilot = json.loads((directory / "pilot.json").read_bytes())
+        cases = pilot["train"]
+        rng = np.random.default_rng([pilot["seed"], pilot["update"], 5])
+        np.testing.assert_array_equal(rng.integers(0, 2**31, size=len(cases)),
+                                      [row["seed"] for row in cases])
+        directions = sample_directions(rng, pilot["directions"])
+        np.testing.assert_allclose(directions[0], pilot["direction"], atol=1e-12)
+        plus, minus = (np.array([[row[sign]["mean_loss"] for row in cases]])
+                       for sign in ("plus", "minus"))
+        weights = policy_step(np.zeros(SIZE), directions, plus, minus,
+                              pilot["sigma"], pilot["learning_rate"])
+        np.testing.assert_allclose(weights, actor.weights, atol=1e-12)
+        np.testing.assert_array_equal(actor.weights, pilot["candidate_weights"])
+        archive = json.loads((REFERENCES / "evaluation_validation_864steps.json").read_bytes())
+        baseline = archive["rl"]
+        candidate = pilot["candidate_validation"]
+        self.assertEqual([r["scenario"] for r in candidate], [r["scenario"] for r in baseline])
+        mean = np.mean([r["mean_loss"] for r in candidate])
+        self.assertAlmostEqual(saved["validation_loss"], mean)
+        self.assertAlmostEqual(pilot["selected_reduction_vs_p3"],
+                               1 - mean / archive["paired_p3"]["baseline_loss"])
+        self.assertAlmostEqual(pilot["selected_delta_vs_p4"], mean - archive["rl_loss"])
+
+    def test_output_writer_excludes_competitor_and_recovers_after_process_exit(self):
+        with TemporaryDirectory() as directory:
+            history = Path(directory) / "history.json"
+            script = ("import os, sys; from pathlib import Path; "
+                      "from Co_Kaggle.g8.rl.p5.train import output_writer; "
+                      "guard = output_writer(Path(sys.argv[1])); "
+                      "guard.__enter__(); os._exit(0)")
+            command = [sys.executable, "-c", script, str(history)]
+            with output_writer(history):
+                rejected = subprocess.run(command, capture_output=True, text=True)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("Another P5 process", rejected.stderr)
+                with output_writer(history.with_name("evaluation_test.json")):
+                    pass
+            subprocess.run(command, check=True)
+            with output_writer(history):
+                pass
 
     def test_features_use_available_sensors_and_schedule(self):
         base = Mock()
@@ -85,6 +131,9 @@ class TestP5(unittest.TestCase):
         changed = [{**r, "loss_components": {**r["loss_components"], "comfort": 0.}} for r in rows]
         with self.assertRaisesRegex(ValueError, "reference mismatch"):
             score("validation", changed, changed)
+        changed_total = [{**r, "mean_loss": r["mean_loss"] + .001} for r in rows]
+        with self.assertRaisesRegex(ValueError, "reference mismatch.*mean_loss"):
+            score("validation", changed_total, changed_total)
         short = [{**r, "steps": 8} for r in rows]
         self.assertNotIn("vs_p3", score("validation", short, short))
 
