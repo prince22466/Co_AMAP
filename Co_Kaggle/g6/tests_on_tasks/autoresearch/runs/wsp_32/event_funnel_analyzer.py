@@ -3,8 +3,7 @@
 Replaces the mislabeled `premature_submits` proxy (`len(ok_edits)==0 or tool_calls<=15`) with exact
 chronological episode events per task:
   Stage 1 (`ok_edit`)            : >=1 `edit_file` / `write_file` returned `status == 'ok'`
-  Stage 2 (`valid_test_ran`)     : After an `ok_edit`, `run_command` executed a real test (`exit_code in {0, 1}`,
-                                   excluding `exit_code in {2, 4, 5}` bad path / collection error & command timeouts)
+  Stage 2 (`valid_test_ran`)     : After an `ok_edit`, a test produced a result or exposed a syntax error in edited source.
   Stage 3 (`defect_exposed`)     : `valid_test_ran` after `ok_edit` exited non-zero (`FAILED` / `Error` / `AssertionError` / `TypeError`)
   Stage 4 (`post_fail_ok_edit`)  : After `defect_exposed`, agent applied >=1 subsequent `ok_edit` (actual repair attempt!)
   Stage 5 (`verified_submit`)    : After final `ok_edit`, a test passed (`exit_code == 0` with `passed`) AND `submit_patch` called
@@ -12,8 +11,8 @@ chronological episode events per task:
 
 Also classifies exact terminal failure mode:
   - `UNCHECKED_SUBMIT`      : `submit_patch` called after `ok_edit` with ZERO `valid_test_ran` since that edit
-  - `BAD_TEST_PATH_SUBMIT`  : Ran `pytest` on wrong path (`exit_code in {4, 5}`, 0 tests ran) then called `submit_patch`
-  - `RATIONALIZED_FAIL_SUB` : Observed `defect_exposed` (`exit_code == 1/2`), made NO subsequent `ok_edit`, called `submit_patch`
+  - `BAD_TEST_PATH_SUBMIT`  : The test selection or invocation failed, then the agent submitted.
+  - `RATIONALIZED_FAIL_SUB` : Observed `defect_exposed`, made no subsequent `ok_edit`, and submitted.
   - `REPAIR_ATTEMPTED_FAIL` : Observed `defect_exposed`, applied `post_fail_ok_edit`, submitted, still failed grader
   - `TIMEOUT_EDIT_ERR_LOOP` : Timed out (`submits == 0`) with >=3 `FileEditError`s
   - `TIMEOUT_SLOW_CMD`      : Timed out (`submits == 0`) after >=45s `run_command`
@@ -26,11 +25,57 @@ import json
 import re
 import zipfile
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 TEST_CMD_RE = re.compile(
     r"(?:^|\s|&&|;)(?:pytest|python(?:3)?\s+-m\s+pytest|python(?:3)?\s+-c\s+)"
 )
+DIRECT_PYTEST_RE = re.compile(r"^(?:[A-Za-z_]\w*=\S+\s+)*(?:pytest|python(?:3(?:\.\d+)?)?\s+-m\s+pytest)(?:\s|$)")
+PYTEST_FAILURE_RE = re.compile(r"\bAssertionError\b|(?:^|\n)FAILED\s|\b[1-9]\d* failed\b")
+PYTEST_PASS_RE = re.compile(r"\b[1-9]\d* passed\b")
+PYTEST_TRACEBACK_RE = re.compile(
+    r"^[ \t]*E[ \t]+\S|^[ \t]*>[ \t]+assert\b|"
+    r"^[ \t]*(?:[\w.]*(?:Error|Exception)|pytest\.fail(?:ed)?):[ \t]*\S",
+    re.MULTILINE,
+)
+PYTEST_NODE_FAILURE_RE = re.compile(r"^[ \t]*(?:FAILED|ERROR)\s+\S+\.py(?:::\S+)?\b", re.MULTILINE)
+PYTEST_FAILURE_HEADING_RE = re.compile(r"^_{3,}[ \t]+(?:\w+\.)*test_\w+(?:\[.*\])?[ \t]+_{3,}\s*$", re.MULTILINE)
+PYTEST_SYNTAX_FILE_RE = re.compile(
+    r'^[ \t]*(?:E[ \t]+)?File ["\']([^"\']+)["\'], line \d+[^\n]*\n'
+    r'(?:(?![ \t]*(?:E[ \t]+)?File ["\'])[^\n]*\n){0,3}'
+    r'[ \t]*(?:E[ \t]+)?(?:SyntaxError|IndentationError|TabError):',
+    re.MULTILINE,
+)
+COMMAND_OUTPUT_LIMIT = 5_000
+
+
+def pytest_failure_evidence(stdout: str, stderr: str) -> str:
+    """Describe the diagnostic evidence actually delivered in the tool response."""
+    output = f"{stdout}\n{stderr}"
+    if PYTEST_TRACEBACK_RE.search(output):
+        return "traceback"
+    if PYTEST_NODE_FAILURE_RE.search(output):
+        return "test_location"
+    if PYTEST_FAILURE_HEADING_RE.search(output):
+        return "test_name"
+    if max(len(stdout), len(stderr)) >= COMMAND_OUTPUT_LIMIT:
+        return "output_limit_without_detail"
+    return "no_detail"
+
+
+def is_test_path(filepath: str) -> bool:
+    path = PurePosixPath(filepath.replace("\\", "/"))
+    return (
+        any(part in {"test", "tests"} for part in path.parts[:-1])
+        or path.name == "conftest.py"
+        or path.name.startswith("test_")
+        or path.name.endswith("_test.py")
+    )
+
+
+def pytest_syntax_error_in_edited_source(output: str, source_paths: set[str]) -> bool:
+    files = (path.replace("\\", "/") for path in PYTEST_SYNTAX_FILE_RE.findall(output))
+    return any(path in source_paths or any(path.endswith("/" + source) for source in source_paths) for path in files)
 
 
 def parse_diagnostics_zip(diag_path: Path, resolved_ids: set[str] | None = None) -> dict:
@@ -86,6 +131,8 @@ def parse_diagnostics_zip(diag_path: Path, resolved_ids: set[str] | None = None)
         "s5_verified_submit": sum(1 for e in episodes if e["s5_verified_submit"]),
         "grader_pass": sum(1 for e in episodes if e["resolved"]),
         "closed_loop_repairs_solved": sum(1 for e in episodes if e["s4_post_fail_ok_edit"] and e["resolved"]),
+        "same_pytest_rerun_submitted": sum(e["same_pytest_recheck"] is not None for e in episodes),
+        "same_pytest_source_repairs_solved": sum(e["same_pytest_source_repair_solved"] for e in episodes),
     }
     modes = dict(Counter(e["mode"] for e in episodes))
     return {"funnel": stage_counts, "modes": modes, "episodes": episodes}
@@ -131,8 +178,13 @@ def analyze_tool_trace(tid: str, tools: list[dict], resolved: bool, meta: dict) 
     edit_errors = 0
     submits = 0
     test_cmds = []
+    source_edits = test_edits = unknown_edits = 0
+    source_paths = set()
+    pytest_failures = {}
+    passed_rechecks = {}
+    submitted_recheck = None
 
-    for t in tools:
+    for step, t in enumerate(tools, 1):
         fn = t.get("tool_name")
         args = t.get("arguments") or t.get("args") or {}
         res = t.get("result") or {}
@@ -147,6 +199,16 @@ def analyze_tool_trace(tid: str, tools: list[dict], resolved: bool, meta: dict) 
             if st == "ok" or res.get("status") == "ok":
                 ok_edits += 1
                 s1_ok_edit = True
+                filepath = args.get("filepath") or res.get("filepath")
+                if not filepath:
+                    unknown_edits += 1
+                elif is_test_path(str(filepath)):
+                    test_edits += 1
+                else:
+                    source_edits += 1
+                    source_paths.add(str(filepath).replace("\\", "/").removeprefix("./"))
+                passed_rechecks.clear()
+                submitted_recheck = None
                 if s3_defect_exposed:
                     s4_post_fail_ok_edit = True
                 checked_since_last_edit = False
@@ -173,11 +235,47 @@ def analyze_tool_trace(tid: str, tools: list[dict], resolved: bool, meta: dict) 
             )
             is_timeout = ("Timeout" in err_type) or ("timed out" in stdout.lower())
             is_test = bool(TEST_CMD_RE.search(cmd)) or ("pytest" in cmd)
+            direct_pytest = DIRECT_PYTEST_RE.match(cmd) and not re.search(r"[;&|\r\n]", cmd)
+            source_collection_failure = (direct_pytest and ec in (2, 4)
+                                         and pytest_syntax_error_in_edited_source(stdout, source_paths))
+            if s1_ok_edit and direct_pytest:
+                if not is_timeout and (source_collection_failure or (ec == 1 and PYTEST_FAILURE_RE.search(stdout))):
+                    pytest_failures[cmd] = (step, ok_edits, source_edits, test_edits, unknown_edits)
+                    passed_rechecks.pop(cmd, None)
+                    if submitted_recheck and submitted_recheck["command"] == cmd:
+                        submitted_recheck = None
+                elif ec == 0 and not is_timeout and PYTEST_PASS_RE.search(stdout):
+                    previous = pytest_failures.pop(cmd, None)
+                    if previous:
+                        failed, edits_at_failure, source_at_failure, tests_at_failure, unknown_at_failure = previous
+                        if ok_edits > edits_at_failure:
+                            passed_rechecks[cmd] = {
+                                "command": cmd,
+                                "failed_step": failed,
+                                "passed_step": step,
+                                "source_edits": source_edits - source_at_failure,
+                                "test_edits": test_edits - tests_at_failure,
+                                "unknown_edits": unknown_edits - unknown_at_failure,
+                            }
+                else:
+                    passed_rechecks.pop(cmd, None)
             if s1_ok_edit and is_test:
-                test_cmds.append({"cmd": cmd[:80], "ec": ec, "err_type": err_type or None})
+                test_event = {"cmd": cmd[:80], "ec": ec, "err_type": err_type or None}
+                if direct_pytest and (ec in (1, 2) or source_collection_failure) and not is_timeout:
+                    captured_stdout = str(details.get("stdout") or res.get("stdout") or "")
+                    captured_stderr = str(details.get("stderr") or res.get("stderr") or "")
+                    test_event.update(
+                        failure_evidence=pytest_failure_evidence(captured_stdout, captured_stderr),
+                        stdout_chars=len(captured_stdout),
+                        stderr_chars=len(captured_stderr),
+                        next_tool=tools[step].get("tool_name") if step < len(tools) else None,
+                    )
+                test_cmds.append(test_event)
                 if is_timeout:
                     pass
-                elif ec in (4, 5) or "collected 0 items" in stdout or "file or directory not found" in stdout.lower() or "no tests ran" in stdout.lower():
+                elif not source_collection_failure and (ec in (4, 5) or "collected 0 items" in stdout
+                                                        or "file or directory not found" in stdout.lower()
+                                                        or "no tests ran" in stdout.lower()):
                     bad_path_test_seen = True
                 elif ec == 0 and ("passed" in stdout or "python" in cmd):
                     s2_valid_test_ran = True
@@ -191,6 +289,18 @@ def analyze_tool_trace(tid: str, tools: list[dict], resolved: bool, meta: dict) 
             submits += 1
             if s1_ok_edit and passed_since_last_edit:
                 s5_verified_submit = True
+            if st == "ok" or res.get("status") == "ok":
+                if passed_rechecks:
+                    submitted_recheck = {
+                        **max(
+                            passed_rechecks.values(),
+                            key=lambda entry: (
+                                entry["source_edits"] > 0 and entry["test_edits"] == entry["unknown_edits"] == 0,
+                                entry["passed_step"],
+                            ),
+                        ),
+                        "submit_step": step,
+                    }
 
     stop_reason = meta.get("stop_reason")
     if resolved:
@@ -229,5 +339,10 @@ def analyze_tool_trace(tid: str, tools: list[dict], resolved: bool, meta: dict) 
         "s3_defect_exposed": s3_defect_exposed,
         "s4_post_fail_ok_edit": s4_post_fail_ok_edit,
         "s5_verified_submit": s5_verified_submit,
+        "same_pytest_recheck": submitted_recheck,
+        "same_pytest_source_repair_solved": bool(
+            resolved and submitted_recheck and submitted_recheck["source_edits"] > 0
+            and submitted_recheck["test_edits"] == 0 and submitted_recheck["unknown_edits"] == 0
+        ),
         "post_edit_tests": test_cmds,
     }

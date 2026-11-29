@@ -1,0 +1,378 @@
+{
+  "scope": "published development snapshots only",
+  "task_index_sha256": "e4b3fd60f69dbc2b9213e54eeb9636db78aefe92c1d06269d73d9f5f8f3c8ad6",
+  "source_replays": [
+    {
+      "path": "evals/discovery05/expanded_observed_replays.json.gz",
+      "sha256": "4c92ee0a0208c8138a87c96ce0aed2e72aae1a0b517b45108a9f8b926a52b941"
+    },
+    {
+      "path": "evals/v36_visible_failure_discovery/failure_discovery_replays.json.gz",
+      "sha256": "73c15884074a8216fd16b51908530b4af683bda27561fb2974ea94fc1a19af0a"
+    }
+  ],
+  "verified_defect_replays": [
+    {
+      "issue": "fastapi_14794",
+      "probe": "compile_changed_source",
+      "defect": "unmatched else produces SyntaxError",
+      "example_command": "python -m py_compile fastapi/dependencies/utils.py",
+      "prompt_sha256": "d08639888dd83d43fc247a60d5cec13ea90deb5c2e5b3df87a1748243fed0cb1"
+    },
+    {
+      "issue": "fastapi_14479",
+      "probe": "compile_with_syntax_warnings_as_errors",
+      "defect": "assertion always true",
+      "example_command": "python -W error::SyntaxWarning -m py_compile fastapi/dependencies/utils.py",
+      "prompt_sha256": "1e8c5743cd90d79c068b5e8b5612a75145c6ea59a649f23e71f9bb228be7e8c1"
+    },
+    {
+      "issue": "rich_3061",
+      "probe": "small_behavior_check",
+      "defect": "tab expansion drops the style on the new spaces",
+      "prompt_sha256": "8e797fd3c4bc29561f29e8f0f603b209c1536a88dcdf690e1fdaf31deec5808c"
+    }
+  ],
+  "requests_7433_discrepancy": {
+    "frozen_v36_grader_resolved": false,
+    "local_observed_edit_passes_published_development_regression": true,
+    "remote_grader_failure_reason": "undetermined from retained V36 metrics"
+  },
+  "cases": [
+    {
+      "issue": "fastapi_14794",
+      "repo": "fastapi/fastapi",
+      "base_commit": "464c359bb03f7ba72330198cc9f44df36194837d",
+      "source_archive_sha256": "51c98543193df63946bcf008ec1f2a3499d976686de8073ed0f71ca7030df21e",
+      "replay_prompt_sha256": "d08639888dd83d43fc247a60d5cec13ea90deb5c2e5b3df87a1748243fed0cb1",
+      "successful_edit_prompt_sha256": "1c224578e3f8ca39b56d07012166959487cfdb83391f1a256fc06950a29a655d",
+      "observed_diff_sha256": "a38e4b53aa4210b7f70c25660aca2108d627ad53c94ef172bf33313926705e31",
+      "reference_diff_sha256": "ebf28914e9a29065cc140d43430613512092e6d9616de9105daa91e34e96844e",
+      "regression_diff_sha256": "69d22e0509e421ab4322f543adba63ce81989fafbf6df5451e3f0a9f876cd7c3",
+      "changed_file": "fastapi/dependencies/utils.py",
+      "python": "3.12.10",
+      "platform": "Windows",
+      "probe_dependencies": {
+        "pytest": "8.3.5",
+        "starlette": "0.50.0",
+        "pydantic": "2.12.5",
+        "httpx": "0.28.1",
+        "anyio": "4.9.0"
+      },
+      "focused_probe": "from typing import Annotated\n\nfrom fastapi import Depends, FastAPI, Response\nfrom fastapi.testclient import TestClient\n\napp = FastAPI()\n\ndef provide():\n    return Response(\"dependency result\")\n\n@app.get(\"/annotated\")\ndef annotated(response: Annotated[Response, Depends(provide)]):\n    return response.body.decode()\n\n@app.get(\"/default\")\ndef default(response: Response = Depends(provide)):\n    return response.body.decode()\n\n@app.get(\"/ordinary\")\ndef ordinary(response: Response):\n    response.status_code = 202\n    return \"ordinary response\"\n\nwith TestClient(app) as client:\n    assert client.get(\"/annotated\").json() == \"dependency result\"\n    assert client.get(\"/default\").json() == \"dependency result\"\n    assert client.get(\"/ordinary\").status_code == 202\nprint(\"Response annotations and ordinary injection OK\")",
+      "published_development_regression_paths": [
+        "tests/test_response_dependency.py"
+      ],
+      "checks": [
+        {
+          "state": "base",
+          "source_sha256": "5bca2f3dda604a9156ec491c2964d0694e9f83478dd83891cc56e18de72a98d5",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0,
+              "tail": ""
+            },
+            {
+              "check": "small_behavior_check",
+              "exit_code": 1,
+              "tail": "                     ^^^^^^^^^^^^^^\n  File \"[snapshot]\\fastapi\\dependencies\\utils.py\", line 281, in get_dependant\n    param_details = analyze_param(\n                    ^^^^^^^^^^^^^^\n  File \"[snapshot]\\fastapi\\dependencies\\utils.py\", line 463, in analyze_param\n    assert depends is None, f\"Cannot specify `Depends` for type {type_annotation!r}\"\n           ^^^^^^^^^^^^^^^\nAssertionError: Cannot specify `Depends` for type <class 'starlette.responses.Response'>"
+            },
+            {
+              "check": "published_development_regression",
+              "exit_code": 1,
+              "tail": "fastapi\\dependencies\\utils.py:463: AssertionError\n=========================== short test summary info ===========================\nFAILED tests/test_response_dependency.py::test_response_with_depends_annotated\nFAILED tests/test_response_dependency.py::test_response_with_depends_default\nFAILED tests/test_response_dependency.py::test_response_dependency_chain - As...\nFAILED tests/test_response_dependency.py::test_response_dependency_returns_different_response_instance\nFAILED tests/test_response_dependency.py::test_background_tasks_with_depends_annotated\n5 failed, 2 passed in 1.61s"
+            }
+          ]
+        },
+        {
+          "state": "observed_edit",
+          "source_sha256": "30715a5927acfe42864932d64be8623291862604a33ab4e837b9caa7b0e1dcab",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 1,
+              "tail": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\n  File \"fastapi\\dependencies\\utils.py\", line 411\n    else:\n    ^^^^\nSyntaxError: invalid syntax"
+            },
+            {
+              "check": "small_behavior_check",
+              "exit_code": 1,
+              "tail": "  File \"[snapshot]\\fastapi\\applications.py\", line 13, in <module>\n    from fastapi import routing\n  File \"[snapshot]\\fastapi\\routing.py\", line 33, in <module>\n    from fastapi.dependencies.utils import (\n  File \"[snapshot]\\fastapi\\dependencies\\utils.py\", line 411\n    else:\n    ^^^^\nSyntaxError: invalid syntax"
+            },
+            {
+              "check": "published_development_regression",
+              "exit_code": 2,
+              "tail": "E     File \"[snapshot]\\fastapi\\dependencies\\utils.py\", line 411\nE       else:\nE       ^^^^\nE   SyntaxError: invalid syntax\n=========================== short test summary info ===========================\nERROR tests/test_response_dependency.py\n!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 1.46s"
+            }
+          ]
+        },
+        {
+          "state": "reference_edit",
+          "source_sha256": "06c97c3df6ae3a0cb28281989ef1a33be7eaebd50b0be0fe6950b4269c339aad",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0,
+              "tail": ""
+            },
+            {
+              "check": "small_behavior_check",
+              "exit_code": 0,
+              "tail": "Response annotations and ordinary injection OK"
+            },
+            {
+              "check": "published_development_regression",
+              "exit_code": 0,
+              "tail": ".......                                                                  [100%]\n7 passed in 0.94s"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "issue": "fastapi_14479",
+      "repo": "fastapi/fastapi",
+      "base_commit": "2b212ddd7604891d42e2ffbafe764c334230bdb7",
+      "python": "3.12.10",
+      "replay_prompt_sha256": "1e8c5743cd90d79c068b5e8b5612a75145c6ea59a649f23e71f9bb228be7e8c1",
+      "successful_edit_prompt_sha256": "e38fcd4c45d864db5603747ebd2dfa381da86ebaf10d14200a9aa589d3be91e8",
+      "changed_file": "fastapi/dependencies/utils.py",
+      "base_source_sha256": "c13666b10e9efe83d2d56eda93cf900b6b65e5eabef404cbfaf7617bb0991cb5",
+      "observed_diff_sha256": "c2a7ed4b6f35cb65283b505ec8508b256989cfdbde0257fe8eb3a964b1e0d8c8",
+      "reference_diff_sha256": "bdafb6a2ae4b171e9e9c69f97175d6992a2b98c7a4919fd74a3552309b518e81",
+      "checks": [
+        {
+          "state": "base",
+          "source_sha256": "c13666b10e9efe83d2d56eda93cf900b6b65e5eabef404cbfaf7617bb0991cb5",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0
+            },
+            {
+              "check": "compile_with_syntax_warnings_as_errors",
+              "exit_code": 0
+            }
+          ]
+        },
+        {
+          "state": "observed_edit",
+          "source_sha256": "721ac40d213916d01f65476fedea6de314b79ee385bef31d441d6854419ba385",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0
+            },
+            {
+              "check": "compile_with_syntax_warnings_as_errors",
+              "exit_code": 1,
+              "line": 547,
+              "message": "assertion is always true, perhaps remove parentheses?"
+            }
+          ]
+        },
+        {
+          "state": "reference_edit",
+          "source_sha256": "26dba9f63bd2c52a459984e3da22e493aa771a27a39634a91f866967cf578990",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0
+            },
+            {
+              "check": "compile_with_syntax_warnings_as_errors",
+              "exit_code": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "issue": "rich_3061",
+      "repo": "Textualize/rich",
+      "base_commit": "aca9467ec6a482b3bed1ba7d2e3de72271c5f817",
+      "source_archive_sha256": "6c871f54e4444221a449e9a1f4c0046b66753f1daa426812d738bbf50beda5ea",
+      "replay_prompt_sha256": "8e797fd3c4bc29561f29e8f0f603b209c1536a88dcdf690e1fdaf31deec5808c",
+      "successful_edit_prompt_sha256": "7708fc744edc36f261919e22f42a6c01ce5daef708fc92f0878f077d0a1626fb",
+      "observed_diff_sha256": "046be563d408bcebd284dc02fdef50fc4c62aa5d90a68f545a93994b001a75c0",
+      "reference_diff_sha256": "96fed1d34cb7fa59f26835cc67e1bda60bf668f628fec96712fe62e88d2e7d81",
+      "regression_diff_sha256": "0a479067ff96e102580334204bcb9d44dd364e1f03b23d72c0fc9b0642e7797d",
+      "changed_file": "rich/text.py",
+      "python": "3.12.10",
+      "platform": "Windows",
+      "probe_dependencies": {
+        "pytest": "8.3.5",
+        "pygments": "2.19.1",
+        "markdown-it-py": "3.0.0"
+      },
+      "focused_probe": "from rich.console import Console\nfrom rich.text import Text\n\ntext = Text(\"A\tZ\", tab_size=5)\ntext.stylize(\"bold cyan\", 1, 2)\ntext.expand_tabs()\nassert text.plain == \"A    Z\", text.plain\nconsole = Console(width=20)\nstyles = [text.get_style_at_offset(console, i) for i in range(len(text))]\nassert styles[0].bold is not True and styles[-1].bold is not True\nassert all(style.bold for style in styles[1:5]), text.spans\nprint(\"Tab expansion retained the style on the new spaces\")",
+      "published_development_regression_paths": [
+        "tests/test_text.py::test_tabs_to_spaces_spans",
+        "tests/test_text.py::test_extend_style"
+      ],
+      "checks": [
+        {
+          "state": "base",
+          "source_sha256": "ab2364a4c8261f73ef9fca6336b60ca15f0c2d16e38b5c7e10e3f6a3a74433ad",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0,
+              "tail": ""
+            },
+            {
+              "check": "small_behavior_check",
+              "exit_code": 1,
+              "tail": "Traceback (most recent call last):\n  File \"<string>\", line 12, in <module>\nAssertionError: [Span(0, 2, ''), Span(1, 2, 'bold cyan'), Span(2, 5, ''), Span(5, 6, '')]"
+            },
+            {
+              "check": "published_development_regression",
+              "exit_code": 1,
+              "tail": "FAILED tests\\test_text.py::test_tabs_to_spaces_spans[[bold]\\tbar-4-    bar-expected_spans6]\nFAILED tests\\test_text.py::test_tabs_to_spaces_spans[\\t[bold]bar-4-    bar-expected_spans7]\nFAILED tests\\test_text.py::test_tabs_to_spaces_spans[[red]foo\\tbar\\n[green]egg\\tbaz-8-foo     bar\\negg     baz-expected_spans8]\nFAILED tests\\test_text.py::test_tabs_to_spaces_spans[[bold]X\\tY-8-X       Y-expected_spans9]\nFAILED tests\\test_text.py::test_tabs_to_spaces_spans[[bold]\\U0001f4a9\\t\\U0001f4a9-8-\\U0001f4a9      \\U0001f4a9-expected_spans10]\nFAILED tests\\test_text.py::test_tabs_to_spaces_spans[[bold]\\U0001f4a9\\U0001f4a9\\U0001f4a9\\U0001f4a9\\t\\U0001f4a9-8-\\U0001f4a9\\U0001f4a9\\U0001f4a9\\U0001f4a9        \\U0001f4a9-expected_spans11]\nFAILED tests\\test_text.py::test_extend_style - AttributeError: 'Text' object ...\n11 failed, 2 passed in 0.79s"
+            }
+          ]
+        },
+        {
+          "state": "observed_edit",
+          "source_sha256": "a43caeba3c1817749909cff87411de3db368c81fd463c32e9a03a8922d7cee52",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0,
+              "tail": ""
+            },
+            {
+              "check": "small_behavior_check",
+              "exit_code": 1,
+              "tail": "Traceback (most recent call last):\n  File \"<string>\", line 12, in <module>\nAssertionError: [Span(0, 2, ''), Span(1, 2, 'bold cyan'), Span(2, 5, ''), Span(5, 6, '')]"
+            },
+            {
+              "check": "published_development_regression",
+              "exit_code": 1,
+              "tail": "FAILED tests\\test_text.py::test_tabs_to_spaces_spans[[bold]\\tbar-4-    bar-expected_spans6]\nFAILED tests\\test_text.py::test_tabs_to_spaces_spans[\\t[bold]bar-4-    bar-expected_spans7]\nFAILED tests\\test_text.py::test_tabs_to_spaces_spans[[red]foo\\tbar\\n[green]egg\\tbaz-8-foo     bar\\negg     baz-expected_spans8]\nFAILED tests\\test_text.py::test_tabs_to_spaces_spans[[bold]X\\tY-8-X       Y-expected_spans9]\nFAILED tests\\test_text.py::test_tabs_to_spaces_spans[[bold]\\U0001f4a9\\t\\U0001f4a9-8-\\U0001f4a9      \\U0001f4a9-expected_spans10]\nFAILED tests\\test_text.py::test_tabs_to_spaces_spans[[bold]\\U0001f4a9\\U0001f4a9\\U0001f4a9\\U0001f4a9\\t\\U0001f4a9-8-\\U0001f4a9\\U0001f4a9\\U0001f4a9\\U0001f4a9        \\U0001f4a9-expected_spans11]\nFAILED tests\\test_text.py::test_extend_style - AttributeError: 'Text' object ...\n11 failed, 2 passed in 0.80s"
+            }
+          ]
+        },
+        {
+          "state": "reference_edit",
+          "source_sha256": "a46bb0d058d3b7bbbb0d825e62758899d39e0f10803a4334e889c6ff2e862ce9",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0,
+              "tail": ""
+            },
+            {
+              "check": "small_behavior_check",
+              "exit_code": 0,
+              "tail": "Tab expansion retained the style on the new spaces"
+            },
+            {
+              "check": "published_development_regression",
+              "exit_code": 0,
+              "tail": ".............                                                            [100%]\n13 passed in 0.48s"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "issue": "requests_7433",
+      "repo": "psf/requests",
+      "base_commit": "0b401c76b6e80a4eecf3c690085b2553f6e261ca",
+      "source_archive_sha256": "09700c230ceb032fe270efae413044b96ef67233d3bb958ffc695618514f448b",
+      "replay_prompt_sha256": "ab1d89653af52c258ab3b25f4e07bcc9506801dd95faba0ef108d88f108f3af6",
+      "successful_edit_prompt_sha256": "f4381315bd555e80b036876e30560f41d4527e09c521460fe8467fd8b205656d",
+      "observed_diff_sha256": "fc399d8e5f2b3afdde1687ba22fdefb61744ada85c1788a4eceda0a7778c5176",
+      "reference_diff_sha256": "c5ef4d6e9ca8d9676522d3eecdb95c43c702aff93061fe75722d3c112a487bea",
+      "regression_diff_sha256": "8286a1547ba1bf923a0d5c7feb50104f1f353c705b4b773b28a55bf2ea4b3da4",
+      "changed_file": "src/requests/models.py",
+      "python": "3.12.10",
+      "platform": "Windows",
+      "probe_dependencies": {
+        "pytest": "8.3.5",
+        "urllib3": "2.3.0",
+        "httpbin": "0.10.2",
+        "pytest-httpbin": "2.1.0",
+        "Flask": "2.2.5",
+        "Werkzeug": "2.3.8",
+        "flasgger": "0.9.7.1"
+      },
+      "focused_probe": "from io import BytesIO\nfrom requests import PreparedRequest\nfrom requests.utils import rewind_body\n\nclass Proxy:\n    def __init__(self, raw):\n        self.raw = raw\n\n    def __getattr__(self, name):\n        return getattr(self.raw, name)\n\nbody = Proxy(BytesIO(b\"prefixpayload\"))\nbody.seek(6)\nrequest = PreparedRequest()\nrequest.prepare(method=\"POST\", url=\"http://example.invalid/upload\", data=body)\nassert request.body is body\nassert request.headers[\"Content-Length\"] == \"7\"\nassert body.read() == b\"payload\"\nrewind_body(request)\nassert body.read() == b\"payload\"\nprint(\"Proxy stream length and rewind OK\")",
+      "published_development_regression_paths": [
+        "tests/test_requests.py",
+        "-k",
+        "test_getattr_proxy_stream_follows_redirect"
+      ],
+      "checks": [
+        {
+          "state": "base",
+          "source_sha256": "3e1a988ed7be0506d463f28918c1f88585ed666d50d256e85848349301cbefec",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0,
+              "tail": ""
+            },
+            {
+              "check": "small_behavior_check",
+              "exit_code": 1,
+              "tail": "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"[snapshot]\\src\\requests\\models.py\", line 168, in _encode_params\n    for k, vs in to_key_val_list(data):\n                 ^^^^^^^^^^^^^^^^^^^^^\n  File \"[snapshot]\\src\\requests\\utils.py\", line 404, in to_key_val_list\n    return list(value)\n           ^^^^^^^^^^^\nTypeError: 'Proxy' object is not iterable"
+            },
+            {
+              "check": "published_development_regression",
+              "exit_code": 1,
+              "tail": "        if isinstance(value, _SupportsItems):\n            return list(value.items())\n>       return list(value)\nE       TypeError: 'AttrProxy' object is not iterable\nsrc\\requests\\utils.py:404: TypeError\n=========================== short test summary info ===========================\nFAILED tests/test_requests.py::TestRequests::test_getattr_proxy_stream_follows_redirect\n1 failed, 338 deselected in 1.05s"
+            }
+          ]
+        },
+        {
+          "state": "observed_edit",
+          "source_sha256": "2e7a0468116a893a89303e5cd10ba3f127eeb2e8554c365fc09cc36c80023784",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0,
+              "tail": ""
+            },
+            {
+              "check": "small_behavior_check",
+              "exit_code": 0,
+              "tail": "Proxy stream length and rewind OK"
+            },
+            {
+              "check": "published_development_regression",
+              "exit_code": 0,
+              "tail": ".                                                                        [100%]\n============================== warnings summary ===============================\ntests/test_requests.py::TestRequests::test_getattr_proxy_stream_follows_redirect\n  [temp]\\wsp32-v37-httpbin-compat\\flask\\json\\provider.py:281: DeprecationWarning: The 'JSONIFY_PRETTYPRINT_REGULAR' config key is deprecated and will be removed in Flask 2.3. Set 'app.json.compact' instead.\n    warnings.warn(\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n1 passed, 338 deselected, 1 warning in 1.02s"
+            }
+          ]
+        },
+        {
+          "state": "reference_edit",
+          "source_sha256": "c6e2ecba7c08e8e7739446ccaa0c86690eddc76370be10531a944b0ccd36a2b8",
+          "checks": [
+            {
+              "check": "compile_changed_source",
+              "exit_code": 0,
+              "tail": ""
+            },
+            {
+              "check": "small_behavior_check",
+              "exit_code": 0,
+              "tail": "Proxy stream length and rewind OK"
+            },
+            {
+              "check": "published_development_regression",
+              "exit_code": 0,
+              "tail": ".                                                                        [100%]\n============================== warnings summary ===============================\ntests/test_requests.py::TestRequests::test_getattr_proxy_stream_follows_redirect\n  [temp]\\wsp32-v37-httpbin-compat\\flask\\json\\provider.py:281: DeprecationWarning: The 'JSONIFY_PRETTYPRINT_REGULAR' config key is deprecated and will be removed in Flask 2.3. Set 'app.json.compact' instead.\n    warnings.warn(\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n1 passed, 338 deselected, 1 warning in 1.43s"
+            }
+          ]
+        }
+      ],
+      "earlier_local_fixture_errors": [
+        "  File \"[temp]\\wsp32-v37-request-deps\\httpbin\\core.py\", line 36, in <module>\n    from flasgger import Swagger, NO_SANITIZER\n  File \"[temp]\\wsp32-v37-request-deps\\flasgger\\__init__.py\", line 10, in <module>\n    from .base import Swagger, Flasgger, NO_SANITIZER, BR_SANITIZER, MK_SANITIZER, LazyJSONEncoder  # noqa\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"[temp]\\wsp32-v37-request-deps\\flasgger\\base.py\", line 20, in <module>\n    from flask import Markup\nImportError: Error importing plugin \"pytest_httpbin.plugin\": cannot import name 'Markup' from 'flask' ([temp]\\wsp32-v37-request-deps\\flask\\__init__.py)",
+        "  File \"[temp]\\wsp32-v37-request-deps\\flasgger\\__init__.py\", line 10, in <module>\n    from .base import Swagger, Flasgger, NO_SANITIZER, BR_SANITIZER, MK_SANITIZER, LazyJSONEncoder  # noqa\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"[temp]\\wsp32-v37-request-deps\\flasgger\\base.py\", line 36, in <module>\n    from .utils import extract_definitions\n  File \"[temp]\\wsp32-v37-request-deps\\flasgger\\utils.py\", line 5, in <module>\n    import imp\nImportError: Error importing plugin \"pytest_httpbin.plugin\": No module named 'imp'"
+      ]
+    }
+  ]
+}

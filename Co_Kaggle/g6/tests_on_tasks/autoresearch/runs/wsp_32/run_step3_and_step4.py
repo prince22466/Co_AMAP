@@ -45,16 +45,22 @@ if not already_alive and not already_completed:
 
     deadline = time.monotonic() + timeout_sec
     while time.monotonic() < deadline:
-        st = remote_exec(f"""
+        try:
+            st = remote_exec(f"""
 from pathlib import Path
 done = Path({done_path!r})
-log = Path({log_path!r}).read_text(errors='replace')[-1400:] if Path({log_path!r}).exists() else ''
-print('TAIL:', log)
 if done.is_file() and done.read_text().strip() != '':
     print('STAGE_RC=' + done.read_text().strip())
-""", timeout=90)
-        if "STAGE_RC=" in st:
-            rc = int(next(l for l in st.splitlines() if l.startswith("STAGE_RC=")).split("=")[1])
+log = Path({log_path!r}).read_text(encoding='utf-8', errors='replace')[-1400:] if Path({log_path!r}).exists() else ''
+print('TAIL:', ascii(log))
+""", timeout=40, attempts=2)
+        except (RuntimeError, subprocess.TimeoutExpired):
+            print(f"[{tag}] Observation failed. Checking the same remote stage again.", flush=True)
+            time.sleep(20)
+            continue
+        status = next((line.removeprefix("STAGE_RC=") for line in st.splitlines() if line.startswith("STAGE_RC=")), None)
+        if status is not None:
+            rc = int(status)
             if rc != 0:
                 raise RuntimeError(f"Stage {tag} failed (rc={rc}):\n{st}")
             print(f"[{tag}] COMPLETED cleanly!", flush=True)

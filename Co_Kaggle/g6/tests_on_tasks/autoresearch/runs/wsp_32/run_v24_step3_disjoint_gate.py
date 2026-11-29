@@ -8,6 +8,9 @@
    from discovery and are disjoint from QUICK_30. They overlap the replay corpus used for synthesis.
 
 Pass --match-failed-tests to run V25 with matched failed-test histories.
+Pass --observed-recovery to run V28 with its staged observed development corpus.
+Add --recovery-layer 41 to compare the same recovery intervention in the final layer (V29).
+Add --protect-natural-dispatch to fit V30 preservation controls on their original dispatch states.
 """
 from __future__ import annotations
 
@@ -18,6 +21,9 @@ from provision_and_step2 import HERE, remote_exec, upload_verified
 from run_step3_and_step4 import run_remote_stage
 from run_step5_and_step6 import verify_evaluation
 from run_v21_step3_disjoint_gate import DISJOINT_GATE_6, download_overwrite
+
+
+V28_CORPUS_SHA = "4c92ee0a0208c8138a87c96ce0aed2e72aae1a0b517b45108a9f8b926a52b941"
 
 
 def write_remote_screen(version: str) -> None:
@@ -61,7 +67,7 @@ def main():
 
     screen_name = Path(__file__).stem
     version = screen_name.removeprefix("screen_").removesuffix("_matched")
-    calibrated_recovery = version.startswith(("v27_", "v28_"))
+    calibrated_recovery = version.startswith(("v27_", "v28_", "v29_", "v30_"))
     recovery_screen = version == "v26" or calibrated_recovery
     adapter_directory = f"{version}_matched39_41"
     if version == "v26":
@@ -144,6 +150,8 @@ def main():
 
     reference_label = "champion_r1"
     reference_path = ROOT / "experiments/discovery02/input/adapters/wsp_r1"
+    if version in {"v28_champion", "v29_champion", "v30_champion"}:
+        reference_path = ROOT / "champion/adapters/wsp_r1"
     if version in {"v26", "v27_v25", "v28_v25"}:
         reference_label = "V25_pure39_41_soft_candidate"
         reference_path = ROOT / "harvest32/v25_matched39_41/adapters" / reference_label
@@ -152,7 +160,8 @@ def main():
         if (d / "adapter_config.json").is_file():
             adapters[d.name] = d
 
-    runs = [p for p in (ROOT / "experiments/discovery02", ROOT / "experiments/discovery03", ROOT / "experiments/discovery04") if p.is_dir()]
+    runs = [ROOT / "experiments" / name for name in ("discovery02", "discovery03", "discovery04")]
+    runs = [path for path in runs if (path / "diagnostics.zip").is_file()]
     returned_patches = load_returned_patches(runs)
 
     engine = LLM(
@@ -298,23 +307,38 @@ def main():
     variant.add_argument("--match-failed-tests", action="store_true", help="Run V25 with matched failed-test histories.")
     variant.add_argument("--edit-error-recovery", action="store_true", help="Run V26 with an added edit-error recovery layer.")
     variant.add_argument("--calibrated-recovery", choices=("champion", "v25"), help="Run V27 against the selected baseline.")
+    variant.add_argument("--observed-recovery", action="store_true", help="Run V28 using its verified corpus staged on Colab.")
+    parser.add_argument("--recovery-layer", type=int, choices=(36, 41), default=36,
+                        help="Use layer 41 for the V29 final-layer comparison with --observed-recovery.")
+    parser.add_argument("--protect-natural-dispatch", action="store_true",
+                        help="Use V30 preservation controls with --observed-recovery at layer 36.")
     parser.add_argument(
         "--probe-unresolved-edits",
         action="store_true",
         help="If the replay gate rejects all candidates, probe one that preserves edits on solved development tasks.",
     )
     args = parser.parse_args()
+    if args.recovery_layer == 41 and not args.observed_recovery:
+        parser.error("--recovery-layer 41 requires --observed-recovery")
+    if args.protect_natural_dispatch and (not args.observed_recovery or args.recovery_layer != 36):
+        parser.error("--protect-natural-dispatch requires --observed-recovery at layer 36")
+    baseline = "champion" if args.observed_recovery else args.calibrated_recovery
     reference_adapter = None
     if args.edit_error_recovery:
         version = "v26"
         adapter_dir = "v26_recovery36"
         manifest = HERE / "v26_recovery_manifest.json"
         reference_adapter = "V25_pure39_41_soft_candidate"
-    elif args.calibrated_recovery:
-        version = f"v27_{args.calibrated_recovery}"
-        adapter_dir = f"v27_recovery_{args.calibrated_recovery}"
+    elif baseline:
+        generation = "v28" if args.observed_recovery else "v27"
+        if args.recovery_layer == 41:
+            generation = "v29"
+        if args.protect_natural_dispatch:
+            generation = "v30"
+        version = f"{generation}_{baseline}"
+        adapter_dir = f"{generation}_recovery_{baseline}"
         manifest = HERE / f"{version}_recovery_manifest.json"
-        reference_adapter = "champion_r1" if args.calibrated_recovery == "champion" else "V25_pure39_41_soft_candidate"
+        reference_adapter = "champion_r1" if baseline == "champion" else "V25_pure39_41_soft_candidate"
     else:
         version = "v25" if args.match_failed_tests else "v24"
         adapter_dir = f"{version}_matched39_41"
@@ -325,14 +349,21 @@ def main():
     py_eval = "/content/wsp/eval_env/bin/python"
 
     if not args.resume_from_screen:
+        synth_timeout = 1800
         if args.edit_error_recovery:
             script = "remote_compile_v26_recovery.py"
             synth_tag = "compile_v26_recovery36"
             synth_cmd = f"CUDA_VISIBLE_DEVICES= {py_eval} -u /content/wsp/{script}"
-        elif args.calibrated_recovery:
+        elif baseline:
             script = "remote_synth_v27_recovery.py"
             synth_tag = f"synth_{version}_recovery"
-            synth_cmd = f"CUDA_VISIBLE_DEVICES=0 python3 -u /content/wsp/{script} --baseline {args.calibrated_recovery}"
+            synth_cmd = f"CUDA_VISIBLE_DEVICES=0 python3 -u /content/wsp/{script} --baseline {baseline}"
+            synth_timeout = 3000
+            if args.observed_recovery:
+                synth_cmd += f" --observed-corpus /content/expanded_observed_replays.json.gz --recovery-layer {args.recovery_layer}"
+                synth_timeout = 4200
+            if args.protect_natural_dispatch:
+                synth_cmd += " --protect-natural-dispatch"
         else:
             script = "remote_synth_v24_matched39_41.py"
             synth_tag = f"synth_{version}_matched"
@@ -344,11 +375,18 @@ def main():
             write_remote_screen(version)
 
         print(f"=== Preparing {version.upper()} adapters ===", flush=True)
-        run_remote_stage(synth_tag, synth_cmd, timeout_sec=3000 if args.calibrated_recovery else 1800,
+        run_remote_stage(synth_tag, synth_cmd, timeout_sec=synth_timeout,
                          reuse_completed=args.resume_from_synthesis)
 
     download_overwrite(f"{synth_dir}/manifest.json", manifest)
-    compiled = json.loads(manifest.read_text(encoding="utf-8"))["compiled"]
+    synthesis = json.loads(manifest.read_text(encoding="utf-8"))
+    if args.observed_recovery and synthesis.get("observed_corpus_sha256") != V28_CORPUS_SHA:
+        raise ValueError(f"{version.upper()} calibration did not use the verified observed corpus")
+    if args.recovery_layer == 41 and synthesis.get("recovery_layer") != 41:
+        raise ValueError("V29 calibration did not use the requested recovery layer")
+    if args.protect_natural_dispatch and not synthesis.get("fit_natural_dispatch_controls"):
+        raise ValueError("V30 calibration did not use the natural dispatch controls")
+    compiled = synthesis["compiled"]
     if not compiled:
         print(f"Calibration produced no candidate. See {manifest.name}.", flush=True)
         return
@@ -369,7 +407,7 @@ def main():
         if not r["adapter"].endswith("_candidate"):
             continue
         if reference_adapter:
-            recovery = "V27_recovery36" if args.calibrated_recovery else "V26_recovery36"
+            recovery = f"{version.split('_', 1)[0].upper()}_recovery{args.recovery_layer}"
             if r["adapter"] == f"{recovery}_candidate" and recovery_improves(
                 r, by_name[f"{recovery}_random"], by_name[reference_adapter]
             ):

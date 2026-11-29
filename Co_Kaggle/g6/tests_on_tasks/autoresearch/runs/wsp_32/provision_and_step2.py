@@ -1,6 +1,7 @@
 """Provision Colab L4 session wsp32 (idempotent resume), stage public data, verify compliance, and run Step 2 serving_logits."""
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 WSP31 = HERE.parent / "wsp_31"
 RESEARCH = HERE.parents[1]
 CLI = str(Path.home() / ".local/bin/colab.exe")
+CLI_PREFIX: tuple[str, ...] = ()
 SESSION = "wsp32"
 
 DISCOVERY_ALL = [
@@ -25,25 +27,31 @@ DISCOVERY_ALL = [
 ]
 
 
-def remote_exec(code: str, timeout: int = 180) -> str:
-    for attempt in range(12):
+def cli_command(*args: str) -> list[str]:
+    return [*(CLI_PREFIX or (CLI,)), *args]
+
+
+def remote_exec(code: str, timeout: int = 180, *, attempts: int = 12) -> str:
+    cli_env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    for attempt in range(attempts):
         try:
             run = subprocess.run(
-                [CLI, "exec", "-s", SESSION, "--timeout", str(timeout)],
+                cli_command("exec", "-s", SESSION, "--timeout", str(timeout)),
                 input=(code + "\nprint('WSP_OK')\n").encode("utf-8"),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
+                env=cli_env,
                 timeout=timeout + 45,
             )
             out = run.stdout.decode("utf-8", errors="replace")
             if run.returncode == 0 and "WSP_OK" in out.splitlines():
                 return out
-            if attempt == 11:
+            if attempt == attempts - 1:
                 raise RuntimeError(f"Remote command failed (rc={run.returncode}):\n{out[-3000:]}")
         except subprocess.TimeoutExpired:
-            if attempt == 11:
+            if attempt == attempts - 1:
                 raise
-            print(f"  [retry {attempt+1}/12] colab exec timed out, retrying...", flush=True)
+            print(f"  [retry {attempt+1}/{attempts}] colab exec timed out, retrying...", flush=True)
         time.sleep(10)
     raise RuntimeError("Unreachable")
 

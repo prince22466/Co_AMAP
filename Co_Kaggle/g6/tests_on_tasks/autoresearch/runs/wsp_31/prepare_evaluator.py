@@ -4,7 +4,33 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+
+def probe_task_venv(python):
+    with tempfile.TemporaryDirectory(prefix="wsp-task-venv-") as temporary:
+        target = Path(temporary) / "venv"
+        result = subprocess.run([str(python), "-m", "venv", str(target)], capture_output=True, text=True, timeout=120)
+        if result.returncode == 0:
+            subprocess.run([str(target / "bin/python"), "-m", "pip", "--version"], check=True, timeout=30)
+        return result
+
+
+def prepare_task_python(python):
+    result = probe_task_venv(python)
+    if result.returncode == 0:
+        return
+    if "ensurepip" not in (result.stdout + result.stderr).lower():
+        raise RuntimeError(result.stderr or result.stdout)
+    package = ["apt-get", "install", "-y", "--no-install-recommends", "python3.12-venv"]
+    if subprocess.run(package, timeout=210).returncode:
+        subprocess.run(["apt-get", "update"], check=True, timeout=210)
+        subprocess.run(package, check=True, timeout=210)
+    result = probe_task_venv(python)
+    if result.returncode:
+        raise RuntimeError(result.stderr or result.stdout)
+
 
 root = Path("/content/wsp")
 assets = json.loads((root / "assets.json").read_text())
@@ -14,6 +40,8 @@ if uv is None:
     uv = shutil.which("uv")
 venv = root / "eval_env"
 subprocess.run([uv, "venv", "--python", "3.12", "--seed", "--allow-existing", str(venv)], check=True)
+prepare_task_python(venv / "bin/python")
+print("Task virtual environment preflight passed", flush=True)
 wheels = root / "eval_wheels"
 wheels.mkdir(exist_ok=True)
 for wheel in Path(assets["wheels"]).glob("*.whl"):

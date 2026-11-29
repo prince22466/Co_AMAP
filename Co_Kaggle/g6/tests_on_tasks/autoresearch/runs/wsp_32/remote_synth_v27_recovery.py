@@ -19,7 +19,6 @@ from recipe import compile_explicit
 from remote_synth_v21_fsm import solve_alphaedit_v21
 
 
-LAYER = 36
 V25_BASE = "V25_pure39_41_soft"
 ACTION_NAMES = ("read_file", "edit_file", "run_command", "submit_patch")
 CALL = "<|tool_call>call:"
@@ -122,7 +121,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", choices=("champion", "v25"), required=True)
     parser.add_argument("--observed-corpus", type=Path, help="Use the expanded observed development corpus for V28 fitting.")
+    parser.add_argument("--recovery-layer", type=int, choices=(36, 41), default=36,
+                        help="Use layer 41 for the V29 final-layer comparison.")
+    parser.add_argument("--protect-natural-dispatch", action="store_true",
+                        help="Fit V30 preservation controls at the original tool dispatch as well as the matched suffix.")
     args = parser.parse_args()
+    layer_index = args.recovery_layer
+    if layer_index == 41 and (args.baseline != "champion" or args.observed_corpus is None):
+        parser.error("V29 requires the champion baseline and the observed corpus")
+    if args.protect_natural_dispatch and (layer_index != 36 or args.baseline != "champion" or args.observed_corpus is None):
+        parser.error("V30 requires layer 36, the champion baseline, and the observed corpus")
     benchmark = [json.loads(line) for line in (DATA / "tasks.jsonl").read_text().splitlines() if line]
     snapshots = {row["instance_id"]: (row["repo"], row["base_commit"]) for row in benchmark}
     protected = {snapshots[benchmark[i]["instance_id"]] for i in QUICK_30_IDX} | {snapshots[i] for i in HOLDOUT_IDS}
@@ -130,6 +138,10 @@ def main():
         raise ValueError("Development replays overlap an evaluation snapshot")
 
     version = "v28" if args.observed_corpus else "v27"
+    if layer_index == 41:
+        version = "v29"
+    if args.protect_natural_dispatch:
+        version = "v30"
     replay = ROOT / "harvest32/clean_v21/real_replays.json"
     failures, preservation = select_cases(json.loads(replay.read_text()))
     fit_failures, fit_preservation = failures.copy(), preservation.copy()
@@ -179,7 +191,7 @@ def main():
     ).eval()
     lm = getattr(model.model, "language_model", model.model)
     attach_adapter(lm.layers, baseline)
-    layer = lm.layers[LAYER]
+    layer = lm.layers[layer_index]
     layer_proj = layer.mlp.down_proj
     wanted = list(action_ids.values())
 
@@ -218,17 +230,31 @@ def main():
         negative.append((row["issue"], row["true_role"], sample["input"]))
     print(f"Harvested {len(positive)} failed edits and {len(negative)} preservation histories", flush=True)
 
+    natural_actions = {}
+    calibration_issues = {row["issue"] for row in failures}
+    if args.protect_natural_dispatch:
+        for row in preservation:
+            action, sample = forward(tokens(row, matched=False))
+            natural_actions[row["prompt_sha"]] = action
+            if action == row["action"]:
+                negative.append((row["issue"], f"{row['true_role']}_natural_dispatch", sample["input"]))
+        calibration_issues.update(row["issue"] for row in preservation)
+
     options = {"balance_preservation": args.observed_corpus is not None}
     all_fit = fit_detector(positive, negative, **options)
     by_issue = {
-        issue: fit_detector([pair for pair in positive if pair[0] != issue],
-                            [entry for entry in negative if entry[0] != issue], **options)
-        for issue in sorted({row["issue"] for row in failures})
+        issue: fit_detector([pair for pair in positive if snapshots[pair[0]] != snapshots[issue]],
+                            [entry for entry in negative if snapshots[entry[0]] != snapshots[issue]], **options)
+        for issue in sorted(calibration_issues)
     }
     direction = tool_readout(tokenizer, model, lm, layer, action_ids)
     typical = float(torch.tensor(norms).median())
     failure_rows = [row for row in failures if forward(tokens(row, matched=False))[0] == "edit_file"]
-    preserve_rows = [row for row in preservation if forward(tokens(row, matched=False))[0] == row["action"]]
+    if args.protect_natural_dispatch:
+        preserve_rows = [row for row in preservation if natural_actions[row["prompt_sha"]] == row["action"]]
+        print(f"Added {len(preserve_rows)} natural dispatch controls for leave-one-snapshot-out calibration", flush=True)
+    else:
+        preserve_rows = [row for row in preservation if forward(tokens(row, matched=False))[0] == row["action"]]
     stats = []
     for gain in (0.06, 0.10, 0.16, 0.24):
         column = (gain * typical * direction).to(model.device, torch.bfloat16)
@@ -240,7 +266,10 @@ def main():
             return forward(tokens(row, matched=False), apply)[0]
 
         recoveries = [row["issue"] for row in failure_rows if next_action(row, by_issue[row["issue"]]) == "read_file"]
-        regressions = Counter(row["true_role"] for row in preserve_rows if next_action(row, all_fit) != row["action"])
+        regressions = Counter(
+            row["true_role"] for row in preserve_rows
+            if next_action(row, by_issue[row["issue"]] if args.protect_natural_dispatch else all_fit) != row["action"]
+        )
         result = dict(gain=gain, recovery_cases=len(recoveries), recovered_issues=sorted(set(recoveries)),
                       preservation_cases=len(preserve_rows), regressions=dict(regressions))
         stats.append(result)
@@ -250,12 +279,15 @@ def main():
                   and not s["regressions"].get("true_imm_recovered_edit")
                   and sum(s["regressions"].values()) <= 1]
     destination = ROOT / f"harvest32/{version}_recovery_{args.baseline}"
-    manifest = dict(baseline=args.baseline, fit_failure_cases=len(fit_failures), fit_preservation_cases=len(fit_preservation),
+    manifest = dict(baseline=args.baseline, recovery_layer=layer_index,
+                    fit_failure_cases=len(fit_failures), fit_preservation_cases=len(fit_preservation),
                     fit_failure_issues=len({row["issue"] for row in fit_failures}), replayed_edit_cases=len(failure_rows),
                     calibrations=stats, compiled=[])
     if observed_sha is not None:
         manifest["observed_corpus_sha256"] = observed_sha
         manifest["successful_seed_edits_preserved"] = recovered_seed_edits
+    if args.protect_natural_dispatch:
+        manifest["fit_natural_dispatch_controls"] = len(preserve_rows)
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         stage = Path(tmp) / version
         stage.mkdir()
@@ -268,9 +300,9 @@ def main():
             random_col = random_col * (2 * torch.randint(2, (col.numel(),), generator=generator) - 1)
             controls = {"candidate": (all_fit, col), "random": (random_row, random_col)}
             for control, (a, b) in controls.items():
-                name = f"{version.upper()}_recovery36_{control}"
+                name = f"{version.upper()}_recovery{layer_index}_{control}"
                 path = stage / f"fac_{name}.safetensors"
-                save_file({**factors, f"{LAYER}.A": a, f"{LAYER}.B": b}, str(path))
+                save_file({**factors, f"{layer_index}.A": a, f"{layer_index}.B": b}, str(path))
                 out = stage / "adapters" / name
                 info = compile_explicit(champion_zip, path, out, rank=1)
                 restored = load_file(str(out / "adapter_model.safetensors"))
