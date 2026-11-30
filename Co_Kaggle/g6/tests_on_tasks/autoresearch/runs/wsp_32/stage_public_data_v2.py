@@ -9,18 +9,17 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-from kaggle.api.kaggle_api_extended import ApiDownloadDataFileRequest, KaggleApi
+import provision_and_step2 as colab
 
 COMPETITION = "gemma-4-developer-agent"
 HERE = Path(__file__).resolve().parent
-CLI = str(Path.home() / ".local/bin/colab.exe")
 
 
 def exec_colab(session: str, code: str, timeout: int = 90) -> str:
     for attempt in range(4):
         try:
             run = subprocess.run(
-                [CLI, "exec", "-s", session, "--timeout", str(timeout)],
+                colab.cli_command("exec", "-s", session, "--timeout", str(timeout)),
                 input=(code + "\nprint('WSP_OK')\n").encode("utf-8"),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -43,10 +42,15 @@ def main():
     parser.add_argument("session")
     parser.add_argument("ids", nargs="+")
     parser.add_argument("--with-wheels", action="store_true")
+    parser.add_argument("--colab-python", type=Path)
     args = parser.parse_args()
+    if args.colab_python:
+        colab.CLI_PREFIX = (str(args.colab_python), "-B", "-c", "from colab_cli.cli import main; main()")
 
     if not all(re.fullmatch(r"(rich|fastapi|requests|httpx)_[0-9]+", i) for i in args.ids):
         parser.error("Invalid published task ID")
+
+    from kaggle.api.kaggle_api_extended import ApiDownloadDataFileRequest, KaggleApi
 
     names = ["tasks.jsonl", *(f"snapshots/{i}.tgz" for i in args.ids)]
     api = KaggleApi()
@@ -107,7 +111,8 @@ print('EXISTING=' + json.dumps(existing))
     with tempfile.TemporaryDirectory() as temp:
         manifest = Path(temp) / "objects.json"
         manifest.write_text(json.dumps(links), encoding="utf8")
-        subprocess.run([CLI, "upload", "-s", args.session, str(manifest), "/content/wsp/objects.json"], check=True)
+        subprocess.run(colab.cli_command("upload", "-s", args.session, str(manifest), "/content/wsp/objects.json"),
+                       check=True)
 
     # Launch fetch_public_data.py detached on remote and poll so colab exec never times out
     exec_colab(args.session, """

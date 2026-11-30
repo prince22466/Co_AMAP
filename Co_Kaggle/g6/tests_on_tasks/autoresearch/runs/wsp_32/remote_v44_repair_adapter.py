@@ -145,11 +145,11 @@ def fit_write_factor(model, adapter_layer, rows, read, action_ids, action_positi
                    "write_fraction_of_fit_output": float(write.float().norm() / scale)}
 
 
-def compile_arms(champion, output, read, write, champion_tensors):
-    factors = output / "layer35_factors.safetensors"
-    save_file({f"{LAYER}.A": read.contiguous(), f"{LAYER}.B": write.contiguous()}, str(factors))
+def compile_arms(champion, output, read, write, champion_tensors, *, layer=LAYER):
+    factors = output / f"layer{layer}_factors.safetensors"
+    save_file({f"{layer}.A": read.contiguous(), f"{layer}.B": write.contiguous()}, str(factors))
     shas, deltas = {}, {}
-    prefix = KEY_PREFIX_FMT.format(layer=LAYER)
+    prefix = KEY_PREFIX_FMT.format(layer=layer)
     for arm in ARMS:
         folder = output / "adapters" / arm
         result = compile_explicit(champion, factors, folder, control=arm, seed=RANDOM_SEED, rank=1)
@@ -157,7 +157,7 @@ def compile_arms(champion, output, read, write, champion_tensors):
         reloaded = load_file(str(folder / "adapter_model.safetensors"))
         if any(not torch.equal(value, reloaded[name]) for name, value in champion_tensors.items()):
             raise ValueError("The compiled arm altered the champion")
-        deltas[arm] = tuple(reloaded[f"{prefix}.lora_{key}.weight"] for key in "AB")
+        deltas[arm] = tuple(reloaded[f"{prefix}.lora_{key}.weight"].clone() for key in "AB")
     for candidate, random in zip(deltas["candidate"], deltas["random"], strict=True):
         if not torch.equal(candidate.flatten().abs().sort().values, random.flatten().abs().sort().values):
             raise ValueError("Random weights were not norm matched after reload")

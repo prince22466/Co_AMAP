@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 
 import torch
+from safetensors.torch import load_file
 
 from build_v38_feedback_replays import read_pinned
+from recipe import KEY_PREFIX_FMT
 from remote_v31_measured_repair import CALL, CHAMPION_SHA, load_replay
 from remote_v44_repair_adapter import LAYER, SPARSITY, compile_arms, model_logits, read_margin
 
@@ -119,11 +121,39 @@ def promotion_screen(results):
         r["champion"]["expected_margin"], r["random"]["expected_margin"]) + 0.125]
     recovered = [r["issue"] for r in targets if r["candidate"]["expected_margin"] > 0 >=
                  r["champion"]["expected_margin"]]
+    supported = [r["issue"] for r in targets if r["issue"] in improved and r["candidate"]["expected_margin"] > 0]
     changed = [r["issue"] for r in protection
                if r["candidate"]["winning_token"] != r["champion"]["winning_token"]]
-    return {"continue_to_native_replay": bool(set(improved).intersection(recovered) and not changed),
+    return {"continue_to_native_replay": bool(supported and not changed),
             "positive_margin_recoveries": recovered, "improved_over_both_controls": improved,
             "protected_action_token_changes": changed}
+
+
+@torch.inference_mode()
+def rescreen(corpus, saved):
+    tokenizer, tools, _, champion, replay = load_replay()
+    initial = json.loads((saved / "initial_summary.json").read_bytes())
+    if (initial["corpus_sha256"] != corpus["initial_probe_corpus_sha256"]
+            or initial["adapter_sha256"]["champion"] != CHAMPION_SHA or initial["layer"] != LAYER):
+        raise ValueError("The saved adapters do not match the original fit")
+    extra = tuple(f"{KEY_PREFIX_FMT.format(layer=LAYER)}.lora_{key}.weight" for key in "AB")
+    factors = {}
+    for arm in ("candidate", "random"):
+        path = saved / "adapters" / arm / "adapter_model.safetensors"
+        read_pinned(path, initial["adapter_sha256"][arm])
+        tensors = load_file(str(path))
+        if set(tensors) != set(champion) | set(extra) or any(
+                not torch.equal(weights, tensors[name]) for name, weights in champion.items()):
+            raise ValueError(f"{arm} does not preserve the original champion weights")
+        factors[arm] = tuple(tensors[name] for name in extra)
+    boundary = tokenizer.encode(CALL, add_special_tokens=False)
+    checks = [code_row(row) for row in corpus["validation"]]
+    checks += [protection_row(row, boundary, tools) for row in corpus["validation_protection"]]
+    if len(checks) != 7 or len(corpus["validation"]) != 1:
+        raise ValueError("Expected the corrected Requests probe and six preservation cases")
+    results = screen(replay.model, replay.lm.layers[LAYER].mlp.down_proj, checks, factors)
+    return {"layer": LAYER, "adapter_sha256": initial["adapter_sha256"], "fitted_adapter_reused": True,
+            "validation": results, "promotion": promotion_screen(results)}
 
 
 @torch.inference_mode()
@@ -155,10 +185,12 @@ def main():
     parser.add_argument("--corpus", required=True, type=Path)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--saved-fit", type=Path, help="Reuse the saved original adapter tensors")
     args = parser.parse_args()
     corpus = json.loads(gzip.decompress(read_pinned(args.corpus, args.sha)))
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    report = run(corpus, args.output.parent) | {"corpus_sha256": args.sha}
+    result = rescreen(corpus, args.saved_fit) if args.saved_fit else run(corpus, args.output.parent)
+    report = result | {"corpus_sha256": args.sha}
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report["promotion"]), flush=True)
 

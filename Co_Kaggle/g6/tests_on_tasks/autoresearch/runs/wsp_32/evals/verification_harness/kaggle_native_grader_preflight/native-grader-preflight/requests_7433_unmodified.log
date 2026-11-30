@@ -1,0 +1,304 @@
+STDOUT:
+.................................F...................................... [ 21%]
+.................................................spytest-httpbin server hit an exception serving request: [SSL: TLSV1_ALERT_UNKNOWN_CA] tlsv1 alert unknown ca (_ssl.c:1010)
+attempting to ignore so the rest of the tests can run
+...................... [ 42%]
+..................................................FF.F.................. [ 63%]
+........................X............................................... [ 84%]
+...................................................                      [100%]
+=================================== FAILURES ===================================
+_____________ TestRequests.test_redirect_history_no_self_reference _____________
+
+self = <tests.test_requests.TestRequests object at 0x7c11cc0cd520>
+httpbin = <function prepare_url.<locals>.inner at 0x7c11cb04c0e0>
+
+    def test_redirect_history_no_self_reference(self, httpbin):
+        r = requests.get(httpbin("redirect", "3"))
+        assert r.status_code == 200
+        assert len(r.history) == 3
+        for i, resp in enumerate(r.history):
+>           assert resp not in resp.history
+E           assert <Response [302]> not in [<Response [302]>]
+E            +  where [<Response [302]>] = <Response [302]>.history
+
+tests/test_requests.py:225: AssertionError
+----------------------------- Captured stderr call -----------------------------
+127.0.0.1 - - [30/Nov/2026 16:22:36] "GET /redirect/3 HTTP/1.1" 302 227
+127.0.0.1 - - [30/Nov/2026 16:22:36] "GET /relative-redirect/2 HTTP/1.1" 302 0
+127.0.0.1 - - [30/Nov/2026 16:22:36] "GET /relative-redirect/1 HTTP/1.1" 302 0
+127.0.0.1 - - [30/Nov/2026 16:22:36] "GET /get HTTP/1.1" 200 278
+__________ TestRequests.test_header_no_return_chars[invalid_header8] ___________
+
+self = <tests.test_requests.TestRequests object at 0x7c11cc0915e0>
+httpbin = <function prepare_url.<locals>.inner at 0x7c11cb185e40>
+invalid_header = {'foo': 'bar\n'}
+
+    @pytest.mark.parametrize(
+        "invalid_header",
+        (
+            {"foo": "bar\r\nbaz: qux"},
+            {"foo": "bar\n\rbaz: qux"},
+            {"foo": "bar\nbaz: qux"},
+            {"foo": "bar\rbaz: qux"},
+            {"fo\ro": "bar"},
+            {"fo\r\no": "bar"},
+            {"fo\n\ro": "bar"},
+            {"fo\no": "bar"},
+            {"foo": "bar\n"},
+            {"foo\n": "bar"},
+            {"foo": "bar\r\n"},
+            {"foo": "\n"},
+            {"foo": "\r\n"},
+        ),
+    )
+    def test_header_no_return_chars(self, httpbin, invalid_header):
+        """Ensure that a header containing return character sequences raise an
+        exception. Otherwise, multiple headers are created from single string.
+        """
+        with pytest.raises(InvalidHeader):
+>           requests.get(httpbin("get"), headers=invalid_header)
+
+tests/test_requests.py:1814: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/dist-packages/requests/api.py:73: in get
+    return request("get", url, params=params, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/sessions.py:589: in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/sessions.py:703: in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/adapters.py:667: in send
+    resp = conn.urlopen(
+/usr/local/lib/python3.12/dist-packages/urllib3/connectionpool.py:787: in urlopen
+    response = self._make_request(
+/usr/local/lib/python3.12/dist-packages/urllib3/connectionpool.py:493: in _make_request
+    conn.request(
+/usr/local/lib/python3.12/dist-packages/urllib3/connection.py:493: in request
+    self.putheader(header, value)
+/usr/local/lib/python3.12/dist-packages/urllib3/connection.py:407: in putheader
+    super().putheader(header, *values)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <urllib3.connection.HTTPConnection object at 0x7c11cbfdcfe0>
+header = b'foo', values = [b'bar\n'], i = 0, one_value = 'bar\n'
+
+    def putheader(self, header, *values):
+        """Send a request header line to the server.
+    
+        For example: h.putheader('Accept', 'text/html')
+        """
+        if self.__state != _CS_REQ_STARTED:
+            raise CannotSendHeader()
+    
+        if hasattr(header, 'encode'):
+            header = header.encode('ascii')
+    
+        if not _is_legal_header_name(header):
+            raise ValueError('Invalid header name %r' % (header,))
+    
+        values = list(values)
+        for i, one_value in enumerate(values):
+            if hasattr(one_value, 'encode'):
+                values[i] = one_value.encode('latin-1')
+            elif isinstance(one_value, int):
+                values[i] = str(one_value).encode('ascii')
+    
+            if _is_illegal_header_value(values[i]):
+>               raise ValueError('Invalid header value %r' % (values[i],))
+E               ValueError: Invalid header value b'bar\n'
+
+/usr/lib/python3.12/http/client.py:1336: ValueError
+__________ TestRequests.test_header_no_return_chars[invalid_header9] ___________
+
+self = <tests.test_requests.TestRequests object at 0x7c11cc091340>
+httpbin = <function prepare_url.<locals>.inner at 0x7c11cb186b60>
+invalid_header = {'foo\n': 'bar'}
+
+    @pytest.mark.parametrize(
+        "invalid_header",
+        (
+            {"foo": "bar\r\nbaz: qux"},
+            {"foo": "bar\n\rbaz: qux"},
+            {"foo": "bar\nbaz: qux"},
+            {"foo": "bar\rbaz: qux"},
+            {"fo\ro": "bar"},
+            {"fo\r\no": "bar"},
+            {"fo\n\ro": "bar"},
+            {"fo\no": "bar"},
+            {"foo": "bar\n"},
+            {"foo\n": "bar"},
+            {"foo": "bar\r\n"},
+            {"foo": "\n"},
+            {"foo": "\r\n"},
+        ),
+    )
+    def test_header_no_return_chars(self, httpbin, invalid_header):
+        """Ensure that a header containing return character sequences raise an
+        exception. Otherwise, multiple headers are created from single string.
+        """
+        with pytest.raises(InvalidHeader):
+>           requests.get(httpbin("get"), headers=invalid_header)
+
+tests/test_requests.py:1814: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/dist-packages/requests/api.py:73: in get
+    return request("get", url, params=params, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/sessions.py:589: in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/sessions.py:703: in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/adapters.py:667: in send
+    resp = conn.urlopen(
+/usr/local/lib/python3.12/dist-packages/urllib3/connectionpool.py:787: in urlopen
+    response = self._make_request(
+/usr/local/lib/python3.12/dist-packages/urllib3/connectionpool.py:493: in _make_request
+    conn.request(
+/usr/local/lib/python3.12/dist-packages/urllib3/connection.py:493: in request
+    self.putheader(header, value)
+/usr/local/lib/python3.12/dist-packages/urllib3/connection.py:407: in putheader
+    super().putheader(header, *values)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <urllib3.connection.HTTPConnection object at 0x7c11cbfe0890>
+header = b'foo\n', values = ('bar',)
+
+    def putheader(self, header, *values):
+        """Send a request header line to the server.
+    
+        For example: h.putheader('Accept', 'text/html')
+        """
+        if self.__state != _CS_REQ_STARTED:
+            raise CannotSendHeader()
+    
+        if hasattr(header, 'encode'):
+            header = header.encode('ascii')
+    
+        if not _is_legal_header_name(header):
+>           raise ValueError('Invalid header name %r' % (header,))
+E           ValueError: Invalid header name b'foo\n'
+
+/usr/lib/python3.12/http/client.py:1326: ValueError
+__________ TestRequests.test_header_no_return_chars[invalid_header11] __________
+
+self = <tests.test_requests.TestRequests object at 0x7c11cc090ce0>
+httpbin = <function prepare_url.<locals>.inner at 0x7c11cb186f20>
+invalid_header = {'foo': '\n'}
+
+    @pytest.mark.parametrize(
+        "invalid_header",
+        (
+            {"foo": "bar\r\nbaz: qux"},
+            {"foo": "bar\n\rbaz: qux"},
+            {"foo": "bar\nbaz: qux"},
+            {"foo": "bar\rbaz: qux"},
+            {"fo\ro": "bar"},
+            {"fo\r\no": "bar"},
+            {"fo\n\ro": "bar"},
+            {"fo\no": "bar"},
+            {"foo": "bar\n"},
+            {"foo\n": "bar"},
+            {"foo": "bar\r\n"},
+            {"foo": "\n"},
+            {"foo": "\r\n"},
+        ),
+    )
+    def test_header_no_return_chars(self, httpbin, invalid_header):
+        """Ensure that a header containing return character sequences raise an
+        exception. Otherwise, multiple headers are created from single string.
+        """
+        with pytest.raises(InvalidHeader):
+>           requests.get(httpbin("get"), headers=invalid_header)
+
+tests/test_requests.py:1814: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/dist-packages/requests/api.py:73: in get
+    return request("get", url, params=params, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/api.py:59: in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/sessions.py:589: in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/sessions.py:703: in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/dist-packages/requests/adapters.py:667: in send
+    resp = conn.urlopen(
+/usr/local/lib/python3.12/dist-packages/urllib3/connectionpool.py:787: in urlopen
+    response = self._make_request(
+/usr/local/lib/python3.12/dist-packages/urllib3/connectionpool.py:493: in _make_request
+    conn.request(
+/usr/local/lib/python3.12/dist-packages/urllib3/connection.py:493: in request
+    self.putheader(header, value)
+/usr/local/lib/python3.12/dist-packages/urllib3/connection.py:407: in putheader
+    super().putheader(header, *values)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <urllib3.connection.HTTPConnection object at 0x7c11cbfe07a0>
+header = b'foo', values = [b'\n'], i = 0, one_value = '\n'
+
+    def putheader(self, header, *values):
+        """Send a request header line to the server.
+    
+        For example: h.putheader('Accept', 'text/html')
+        """
+        if self.__state != _CS_REQ_STARTED:
+            raise CannotSendHeader()
+    
+        if hasattr(header, 'encode'):
+            header = header.encode('ascii')
+    
+        if not _is_legal_header_name(header):
+            raise ValueError('Invalid header name %r' % (header,))
+    
+        values = list(values)
+        for i, one_value in enumerate(values):
+            if hasattr(one_value, 'encode'):
+                values[i] = one_value.encode('latin-1')
+            elif isinstance(one_value, int):
+                values[i] = str(one_value).encode('ascii')
+    
+            if _is_illegal_header_value(values[i]):
+>               raise ValueError('Invalid header value %r' % (values[i],))
+E               ValueError: Invalid header value b'\n'
+
+/usr/lib/python3.12/http/client.py:1336: ValueError
+=============================== warnings summary ===============================
+tests/test_requests.py::TestPreparingURLs::test_different_connection_pool_for_tls_settings_verify_True
+tests/test_requests.py::TestPreparingURLs::test_different_connection_pool_for_tls_settings_verify_bundle_expired_cert
+tests/test_requests.py::TestPreparingURLs::test_different_connection_pool_for_tls_settings_verify_bundle_unexpired_cert
+tests/test_requests.py::TestPreparingURLs::test_different_connection_pool_for_mtls_settings
+  /usr/local/lib/python3.12/dist-packages/urllib3/connectionpool.py:1097: InsecureRequestWarning: Unverified HTTPS request is being made to host 'localhost'. Adding certificate verification is strongly advised. See: https://urllib3.readthedocs.io/en/latest/advanced-usage.html#tls-warnings
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /tmp/swegemma_sandbox_fd5e10f9-fb5_cii3odrd/tmp/_swegemma_junit_3ccfeb47339d.xml -
+=========================== short test summary info ============================
+FAILED tests/test_requests.py::TestRequests::test_redirect_history_no_self_reference
+FAILED tests/test_requests.py::TestRequests::test_header_no_return_chars[invalid_header8]
+FAILED tests/test_requests.py::TestRequests::test_header_no_return_chars[invalid_header9]
+FAILED tests/test_requests.py::TestRequests::test_header_no_return_chars[invalid_header11]
+4 failed, 333 passed, 1 skipped, 1 xpassed, 4 warnings in 104.48s (0:01:44)
+
+STDERR:
+127.0.0.1 - - [30/Nov/2026 16:22:36] "GET /relative-redirect/20 HTTP/1.1" 302 0
+127.0.0.1 - - [30/Nov/2026 16:22:36] "GET /get HTTP/1.1" 200 278
+127.0.0.1 - - [30/Nov/2026 16:22:36] "GET /get HTTP/1.1" 200 278
+127.0.0.1 - - [30/Nov/2026 16:22:36] "PUT /put HTTP/1.1" 200 364
+127.0.0.1 - - [30/Nov/2026 16:22:36] "GET /basic-auth/user/pass HTTP/1.1" 200 46
+127.0.0.1 - - [30/Nov/2026 16:23:40] "GET /digest-auth/auth/user/pass/SHA-512 HTTP/1.1" 200 46
+127.0.0.1 - - [30/Nov/2026 16:23:41] "GET /get HTTP/1.1" 200 278
+127.0.0.1 - - [30/Nov/2026 16:23:41] "GET /html HTTP/1.1" 200 3741
+127.0.0.1 - - [30/Nov/2026 16:23:41] "GET /get HTTP/1.1" 200 306
