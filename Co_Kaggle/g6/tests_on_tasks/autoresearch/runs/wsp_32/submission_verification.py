@@ -117,20 +117,27 @@ def repair_context(path, source, attempted=None):
             return source_window(path, lines, error.lineno - 1, f"SyntaxError at line {error.lineno}: {error.msg}")
     if not attempted or not lines:
         return None
-    search = [line.strip()[:240] for line in attempted.splitlines() if line.strip()][:8]
-    if not search:
+    attempted_lines = [line.strip()[:240] for line in attempted.splitlines() if line.strip()][:30]
+    prefix = attempted_lines[:8]
+    if not prefix:
         return None
+    search = "\n".join(prefix)
     scores = []
     for i, line in enumerate(lines):
         if not line.strip():
             continue
-        candidate = [line.strip()[:240] for line in lines[i:i + len(search)]]
-        score = SequenceMatcher(a="\n".join(search), b="\n".join(candidate), autojunk=False).ratio()
+        candidate = [line.strip()[:240] for line in lines[i:i + len(prefix)]]
+        score = SequenceMatcher(a=search, b="\n".join(candidate), autojunk=False).ratio()
         scores.append((score, i))
     scores.sort(reverse=True)
     if not scores or scores[0][0] < 0.64 or (len(scores) > 1 and scores[0][0] - scores[1][0] < 0.04):
         return None
-    return source_window(path, lines, scores[0][1], "Closest current source to the failed replacement")
+    anchor = scores[0][1]
+    current = (index for index in range(anchor, len(lines)) if lines[index].strip())
+    for wanted, index in zip(attempted_lines, current):
+        if wanted != lines[index].strip()[:240]:
+            return source_window(path, lines, index, f"Closest current source first differs at line {index + 1}")
+    return source_window(path, lines, anchor, "Closest current source to the failed replacement")
 
 
 class SubmissionVerifier:

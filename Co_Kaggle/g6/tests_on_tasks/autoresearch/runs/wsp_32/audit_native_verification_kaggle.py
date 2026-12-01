@@ -15,7 +15,9 @@ from event_funnel_analyzer import DIRECT_PYTEST_RE, PYTEST_FAILURE_RE, PYTEST_PA
 from generated_contract_verification import direct_passing_pytest
 from native_tool_verification import ALREADY_APPLIED_EDIT, REPEATED_EDIT
 from run_step5_and_step6 import QUICK_15_IDX, QUICK_30_EXTRA_IDX, get_task_ids
-from stage_native_verification_kaggle import CHAMPION, CHAMPION_SHA, FILES, TASK_SHA, digest, scored_notebook_fingerprint
+from stage_native_verification_kaggle import (
+    APPROVED_PAYLOAD_SHA, CHAMPION, CHAMPION_SHA, FILES, KERNEL, TASK_SHA, digest, scored_notebook_fingerprint,
+)
 
 
 def tool_dict(result):
@@ -55,6 +57,40 @@ def observed_verification_boundaries(tools):
     return {"first_source_edit_step": source_edit, "first_submit_attempt_step": submit_attempt,
             "first_accepted_submit_step": accepted_submit, "passing_pytest_before_first_submit": passing_pytest,
             "whitespace_check_before_first_submit": whitespace}
+
+
+def witnessed_preserving_test_repair(tools, graded_digest):
+    if not graded_digest:
+        return None
+    saved = None
+    witness = None
+    edits = []
+    passed_step = None
+    for step, event in enumerate(tools, 1):
+        name, result = event.get("tool_name"), tool_result(event)
+        arguments = tool_dict(event.get("arguments"))
+        if name == "run_command":
+            command = (arguments.get("command") or "").strip()
+            checkpoint = result.get("preservation_verification") or {}
+            if (result.get("status") == "error" and checkpoint.get("status") == "passed"
+                    and checkpoint.get("disposition") == "saved_preservation_checkpoint"
+                    and checkpoint.get("patch_sha256") == graded_digest and checkpoint.get("test_file")):
+                saved = step, command, checkpoint["test_file"]
+                edits, passed_step = [], None
+            elif saved and command == saved[1] and edits:
+                passed_step = step if direct_passing_pytest(command, result) else None
+        elif saved and name in {"edit_file", "write_file"} and result.get("status") == "ok":
+            path = (arguments.get("filepath") or result.get("filepath") or "").replace("\\", "/")
+            if path.removeprefix("./") == saved[2]:
+                edits.append(step)
+                passed_step = None
+            elif not is_test_path(path):
+                saved = None
+                witness = None
+        elif saved and passed_step is not None and name == "submit_patch" and result.get("status") == "ok":
+            witness = {"checkpoint_step": saved[0], "test_file": saved[2], "test_edit_steps": edits.copy(),
+                       "passing_rerun_step": passed_step, "accepted_submit_step": step, "patch_sha256": graded_digest}
+    return witness
 
 
 def retry_context(tools, requests):
@@ -283,6 +319,12 @@ def audit(directory):
         raise ValueError("The existing-test verification mode differs from the launch")
     if run.get("issue_source_locations", False) != launch.get("issue_source_locations", False):
         raise ValueError("The public-issue source location mode differs from the launch")
+    if run.get("compact_read_retries", False) != launch.get("compact_read_retries", False):
+        raise ValueError("The repeated-read outline mode differs from the launch")
+    if run.get("ground_generated_checks", False) != launch.get("ground_generated_checks", False):
+        raise ValueError("The generated-check API grounding mode differs from the launch")
+    if run.get("inline_issue_definitions", False) != launch.get("inline_issue_definitions", False):
+        raise ValueError("The issue definition preview mode differs from the launch")
     if run.get("generated_issue_checks"):
         from generated_contract_verification import check_protocol
 
@@ -295,6 +337,13 @@ def audit(directory):
 
         if run["checkpoint_protocol"] != verify_checkpoint_protocol():
             raise ValueError("The runtime checkpoint protocol failed verification")
+    if run.get("preservation_checkpoint_protocol") != launch.get("preservation_checkpoint_protocol"):
+        raise ValueError("The preservation-checkpoint verification differs from the launch")
+    if run.get("preservation_checkpoint_protocol") is not None:
+        from existing_test_verification import verify_preservation_checkpoint_protocol
+
+        if run["preservation_checkpoint_protocol"] != verify_preservation_checkpoint_protocol():
+            raise ValueError("The runtime preservation-checkpoint protocol failed verification")
     outcome = {}
     for arm, data in run["arms"].items():
         prompt_key = "candidate_instruction_sha256" if arm == "issue_check" else "control_instruction_sha256"
@@ -331,11 +380,15 @@ def audit(directory):
                 final_submit = next((checked for _, checked in reversed(submit_attempts)
                                      if checked.get("status") == "ok"), {})
                 final_proof = final_submit.get("generated_verification", {})
+                final_preservation = final_submit.get("preservation_verification", {})
                 graded_patch = raw.get("agent_patch", "")
                 graded_digest = digest(graded_patch.encode()) if graded_patch else None
                 certified_digest = final_proof.get("patch_sha256") if final_proof.get("status") == "checked" else None
                 if graded and certified_digest and certified_digest != graded_digest:
                     raise ValueError(f"The grader received a different patch than the certificate on {issue}")
+                preserved = final_preservation.get("disposition") == "restored_preservation_checkpoint"
+                if graded and preserved and final_preservation.get("patch_sha256") != graded_digest:
+                    raise ValueError(f"The grader received a different preservation checkpoint on {issue}")
                 guard_attempts = [{"step": step, "verdict": "passed"} if checked.get("issue_check")
                                   else {"step": step, "verdict": "failed",
                                         "diagnostic": checked.get("details", {}).get("diagnostic")}
@@ -346,17 +399,36 @@ def audit(directory):
                 edit_guard = []
                 compacted_edits = []
                 already_applied_edits = []
+                static_exit_notices = []
                 locations = []
+                continuations = []
+                previews = []
+                compacted_reads = []
                 for step, event in enumerate(tools, 1):
                     result = tool_result(event)
                     if observation := result.get("generated_verification"):
                         generated.append({"step": step, "tool": event["tool_name"], **observation})
                     if observation := result.get("preservation_verification"):
-                        preservation.append({"step": step, "tool": event["tool_name"], **observation})
+                        detail = {"step": step, "tool": event["tool_name"], **observation}
+                        if excerpt := (result.get("details") or {}).get("source_context"):
+                            detail["source_context"] = {key: excerpt[key] for key in
+                                                        ("filepath", "start_line", "end_line", "exception_line")}
+                        preservation.append(detail)
                     if observation := result.get("issue_source_locations"):
                         locations.append({"step": step, "locations": observation})
+                    if observation := result.get("issue_definition_continuation"):
+                        continuations.append({"step": step, **{key: observation[key] for key in ("symbol", "start_line", "end_line")}})
+                    if observation := result.get("issue_definition_preview"):
+                        previews.append({"step": step, "excerpt": observation.get("excerpt", "definition"),
+                                         **{key: observation[key] for key in ("symbol", "start_line", "end_line")}})
+                    if event.get("tool_name") == "read_file" and (outline := result.get("repeated_read_outline")):
+                        compacted_reads.append({"step": step, "first_tool_call": outline["first_tool_call"],
+                                                "consecutive_reads": outline["consecutive_reads"],
+                                                "definitions": outline["definitions"]})
                     if event.get("tool_name") != "edit_file":
                         continue
+                    if notice := result.get("source_control_flow"):
+                        static_exit_notices.append({"step": step, **notice})
                     message = result.get("error_message", "")
                     if message.startswith("Candidate rejected before writing"):
                         edit_guard.append({"step": step, "reason": message.splitlines()[0]})
@@ -374,17 +446,23 @@ def audit(directory):
                                   "native_edit_gate": edit_guard,
                                   "compacted_edit_retries": compacted_edits,
                                   "already_applied_edit_retries": already_applied_edits,
+                                  "static_exit_notices": static_exit_notices,
                                   "issue_source_locations": locations,
+                                  "issue_definition_continuations": continuations,
+                                  "issue_definition_previews": previews,
+                                  "compacted_read_retries": compacted_reads,
                                   "retry_context": retry_context(tools, requests),
                                   "verification_boundaries": observed_verification_boundaries(tools),
                                   "graded_patch_sha256": graded_digest,
                                   "certified_patch_graded": bool(graded and certified_digest),
                                   "graded_checkpoint_restored": bool(graded and certified_digest and
                                                                       final_proof.get("disposition") == "restored_checkpoint"),
+                                  "graded_preservation_checkpoint_restored": bool(graded and preserved),
                                   "stop_reason": row.get("stop_reason")}
                 if resolved:
                     details[issue]["generated_guard_recovery"] = witnessed_guard_recovery(generated, "checked")
                     details[issue]["existing_test_guard_recovery"] = witnessed_guard_recovery(preservation, "passed")
+                    details[issue]["preserving_test_repair"] = witnessed_preserving_test_repair(tools, graded_digest)
         passes = [issue for issue, detail in details.items() if detail["resolved"]]
         if passes != data["resolved_ids"] or len(passes) != data["solved"]:
             raise ValueError("The summary score differs from the official grader")
@@ -400,7 +478,11 @@ def audit(directory):
               "compact_edit_retries": run.get("compact_edit_retries", False),
               "preserve_existing_tests": run.get("preserve_existing_tests", False),
               "issue_source_locations": run.get("issue_source_locations", False),
+              "compact_read_retries": run.get("compact_read_retries", False),
+              "ground_generated_checks": run.get("ground_generated_checks", False),
+              "inline_issue_definitions": run.get("inline_issue_definitions", False),
               "checkpoint_protocol": run.get("checkpoint_protocol"),
+              "preservation_checkpoint_protocol": run.get("preservation_checkpoint_protocol"),
               "requests_fixture_versions": run.get("requests_fixture_versions", []),
               "report_sha256": digest(body), "arms": outcome}
     if stage == "pilot":
@@ -463,12 +545,37 @@ def retain_winner(directory, audit_result, kept):
     return result | {"kept_notebook": str(harness), "kept_notebook_sha256": notebook_sha}
 
 
+def completed_run_identity(directory, audited):
+    launch = json.loads((directory / "launch.json").read_bytes())
+    pin = json.loads((directory / "remote_source_verification.json").read_bytes())
+    version = launch.get("version")
+    required_metadata = {"id", "is_private", "enable_gpu", "enable_internet", "dataset_sources",
+                         "competition_sources", "model_sources", "machine_shape", "docker_image"}
+    checks = pin.get("metadata_checks", {})
+    if (type(version) is not int or version < 1 or launch.get("status") != "COMPLETE"
+            or launch.get("kernel") != KERNEL or launch.get("payload_sha256") != APPROVED_PAYLOAD_SHA
+            or launch.get("report_sha256") != audited["report_sha256"]):
+        raise ValueError(f"Missing completed Kaggle run identity in {directory.name}")
+    if (pin.get("kernel") != KERNEL or pin.get("version") != version or pin.get("code_cell_sources_match") is not True
+            or pin.get("local_notebook_sha256") != audited["notebook_sha256"]
+            or pin.get("scored_notebook_fingerprint") != audited["scored_notebook_fingerprint"]
+            or any(checks.get(name) is not True for name in required_metadata)):
+        raise ValueError(f"The scored notebook or settings do not match the readback from Kaggle v{version}")
+    return {"kernel": KERNEL, "version": version, "stage": audited["stage"], "run_name": audited["run_name"],
+            "notebook_sha256": audited["notebook_sha256"], "report_sha256": audited["report_sha256"]}
+
+
 def confirm_target(first, repeat, quick30, kept):
-    results = [audit(path) for path in (first, repeat, quick30)]
+    paths = (first, repeat, quick30)
+    results = [audit(path) for path in paths]
     if [result["stage"] for result in results] != ["quick15", "quick15", "quick30"]:
         raise ValueError("Expected two QUICK_15 runs and one QUICK_30 confirmation")
     if len({result["run_name"] for result in results}) != 3:
         raise ValueError("Expected three independently named runs")
+    identities = [completed_run_identity(path, result) for path, result in zip(paths, results, strict=True)]
+    versions = [identity["version"] for identity in identities]
+    if versions != sorted(set(versions)):
+        raise ValueError("Expected three distinct Kaggle versions in launch order")
     arms = [result["arms"]["issue_check"] for result in results]
     if len({arm["instruction_sha256"] for arm in arms}) != 1:
         raise ValueError("The candidate instruction differs across runs")
@@ -481,7 +588,8 @@ def confirm_target(first, repeat, quick30, kept):
             or len({(r["scored_notebook_fingerprint"], r["kernel_metadata_sha256"]) for r in results}) != 1):
         raise ValueError("The scored notebook code or launch metadata differs across runs")
     if len({(result["generated_issue_checks"], result["compact_edit_retries"], result["preserve_existing_tests"],
-             result["issue_source_locations"],
+             result["issue_source_locations"], result["compact_read_retries"],
+             result["ground_generated_checks"], result["inline_issue_definitions"],
              tuple(sorted(result["native_verification_sha256"].items())))
             for result in results}) != 1:
         raise ValueError("The native verification code differs across runs")
@@ -494,6 +602,7 @@ def confirm_target(first, repeat, quick30, kept):
     original_ids = set(results[0]["task_ids"])
     confirmation = set(arms[2]["resolved_ids"])
     return {"adapter_sha256": CHAMPION_SHA, "instruction_sha256": arms[0]["instruction_sha256"],
+            "kaggle_runs": identities, "scored_notebook_fingerprint": results[0]["scored_notebook_fingerprint"],
             "reproduced_quick15_ids": sorted(confirmed), "quick30_original_ids": sorted(confirmation & original_ids),
             "quick30_additional_ids": sorted(confirmation - original_ids)} | local
 

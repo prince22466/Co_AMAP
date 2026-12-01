@@ -194,7 +194,8 @@ from native_tool_verification import native_policy
 
 
 def evaluation_source(evaluate, metrics, candidate, provenance, stage_name, run_name, guards=None,
-                      generate_checks=False, compact_retries=False, preserve_tests=False, source_locations=False):
+                      generate_checks=False, compact_retries=False, preserve_tests=False, source_locations=False,
+                      compact_read_retries=False, ground_generated_checks=False, inline_issue_definitions=False):
     return f"""import json
 from contextlib import nullcontext
 from hashlib import sha256
@@ -208,6 +209,9 @@ generate_checks = {generate_checks!r}
 compact_retries = {compact_retries!r}
 preserve_tests = {preserve_tests!r}
 source_locations = {source_locations!r}
+compact_read_retries = {compact_read_retries!r}
+ground_generated_checks = {ground_generated_checks!r}
+inline_issue_definitions = {inline_issue_definitions!r}
 if generate_checks:
     from generated_contract_verification import check_protocol, make_synthesizer
     synthesize = make_synthesizer(server_instance.base_url, INFERENCE_API_KEY,
@@ -238,12 +242,18 @@ comparison = {{'stage': stage_name, 'run_name': run_name, 'task_ids': expected_i
                'compact_edit_retries': compact_retries,
                'preserve_existing_tests': preserve_tests,
                'issue_source_locations': source_locations,
+               'compact_read_retries': compact_read_retries,
+               'ground_generated_checks': ground_generated_checks,
+               'inline_issue_definitions': inline_issue_definitions,
                'requests_fixture_versions': list(globals().get('fixture_versions', ()))}}
 if generate_checks:
     comparison['certificate_protocol'] = check_protocol()
 if generate_checks and preserve_tests:
     from existing_test_verification import verify_checkpoint_protocol
     comparison['checkpoint_protocol'] = verify_checkpoint_protocol()
+if preserve_tests:
+    from existing_test_verification import verify_preservation_checkpoint_protocol
+    comparison['preservation_checkpoint_protocol'] = verify_preservation_checkpoint_protocol()
 if guards:
     comparison['issue_check_sha256'] = {{k: sha256(v.encode()).hexdigest() for k, v in guards.items()}}
 variants = [('issue_check', candidate)]
@@ -256,7 +266,9 @@ try:
         (AGENT_DIR / 'instruction.md').write_text(prompt, encoding='utf-8', newline='\\n')
         policy = (native_policy(guards, synthesize if generate_checks else None,
                                 compact_retries=compact_retries, preserve_tests=preserve_tests,
-                                source_locations=source_locations)
+                                source_locations=source_locations, compact_read_retries=compact_read_retries,
+                                ground_generated_checks=ground_generated_checks,
+                                inline_issue_definitions=inline_issue_definitions)
                   if guards is not None and arm == 'issue_check' else nullcontext())
         with policy:
             exec(eval_cell, globals())
@@ -292,10 +304,17 @@ finally:
 def stage(directory, stage_name="pilot", run_name="native-verification", *,
           gate_fixture=None, restore_requests=False, checkout_imports=False,
           native_edit_guard=False, generate_checks=False, compact_retries=False, preserve_tests=False,
-          source_locations=False):
+          source_locations=False, compact_read_retries=False, ground_generated_checks=False,
+          inline_issue_definitions=False):
+    if ground_generated_checks and not generate_checks:
+        raise ValueError("API grounding requires generated issue checks")
+    if inline_issue_definitions and not source_locations:
+        raise ValueError("Inline definitions require public-issue source locations")
     provenance = (pilot_provenance(GATED_PILOT_IDS if gate_fixture or generate_checks else PILOT_IDS)
                   if stage_name == "pilot" else {})
-    guards = {} if native_edit_guard or generate_checks or compact_retries or preserve_tests or source_locations else None
+    native_checks = (native_edit_guard, generate_checks, compact_retries, preserve_tests, source_locations,
+                     compact_read_retries)
+    guards = {} if any(native_checks) else None
     if gate_fixture:
         report = json.loads(gate_fixture.read_bytes())
         rows = report["cases"]
@@ -338,7 +357,7 @@ def stage(directory, stage_name="pilot", run_name="native-verification", *,
             modules.append("generated_contract_verification")
         if preserve_tests:
             modules.append("existing_test_verification")
-        if source_locations:
+        if source_locations or compact_read_retries:
             modules.append("issue_source_hints")
         for name in modules:
             embedded[name] = Path(__file__).with_name(name + ".py").read_text(encoding="utf-8")
@@ -347,7 +366,9 @@ def stage(directory, stage_name="pilot", run_name="native-verification", *,
             setup_tasks, source(8), source(10),
             source(13), source(14), evaluation_source(source(15), source(19), candidate, provenance,
                                                        stage_name, run_name, guards, generate_checks,
-                                                       compact_retries, preserve_tests, source_locations)]
+                                                       compact_retries, preserve_tests, source_locations,
+                                                       compact_read_retries, ground_generated_checks,
+                                                       inline_issue_definitions)]
     notebook = {key: original[key] for key in ("metadata", "nbformat", "nbformat_minor")}
     notebook["cells"] = []
     for index, body in enumerate(code):
@@ -367,10 +388,15 @@ def stage(directory, stage_name="pilot", run_name="native-verification", *,
     }, indent=2) + "\n").encode()
     (directory / "kernel-metadata.json").write_bytes(metadata)
     checkpoint_protocol = None
+    preservation_checkpoint_protocol = None
     if generate_checks and preserve_tests:
         from existing_test_verification import verify_checkpoint_protocol
 
         checkpoint_protocol = verify_checkpoint_protocol()
+    if preserve_tests:
+        from existing_test_verification import verify_preservation_checkpoint_protocol
+
+        preservation_checkpoint_protocol = verify_preservation_checkpoint_protocol()
     return {"kernel": KERNEL, "notebook_sha256": digest(contents), "payload_sha256": APPROVED_PAYLOAD_SHA,
             "kernel_metadata_sha256": digest(metadata),
             "adapter_sha256": CHAMPION_SHA, "stage": stage_name, "run_name": run_name, "pilot_snapshots": provenance,
@@ -380,7 +406,11 @@ def stage(directory, stage_name="pilot", run_name="native-verification", *,
             "compact_edit_retries": compact_retries,
             "preserve_existing_tests": preserve_tests,
             "issue_source_locations": source_locations,
+            "compact_read_retries": compact_read_retries,
+            "ground_generated_checks": ground_generated_checks,
+            "inline_issue_definitions": inline_issue_definitions,
             "checkpoint_protocol": checkpoint_protocol,
+            "preservation_checkpoint_protocol": preservation_checkpoint_protocol,
             "checkout_imports": checkout_imports,
             "requests_fixture_versions": list(REQUESTS_FIXTURES) if restore_requests else [],
             "control_instruction_sha256": digest(original_prompt.encode()),
@@ -462,13 +492,20 @@ if __name__ == "__main__":
                         help="Check a matching existing test file on the original and candidate source.")
     parser.add_argument("--issue-source-locations", action="store_true",
                         help="Add definitions named in the public issue to the first successful source read.")
+    parser.add_argument("--compact-read-retries", action="store_true",
+                        help="Return a source outline after consecutive reads repeat a long Python range.")
+    parser.add_argument("--ground-generated-checks", action="store_true",
+                        help="Include original API declarations in the separate issue-check generation request.")
+    parser.add_argument("--inline-issue-definitions", action="store_true",
+                        help="Give a bounded excerpt for an issue definition whose implementation is beyond the first read.")
     args = parser.parse_args()
     if not args.run_name or not all(c.isascii() and (c.isalnum() or c in "-_") for c in args.run_name):
         parser.error("Use a run name with letters, digits, hyphens or underscores")
     if args.from_scored:
         if any((args.gate_fixture, args.restore_requests_fixtures, args.checkout_imports, args.native_edit_guard,
                 args.generate_issue_checks, args.compact_edit_retries, args.preserve_existing_tests,
-                args.issue_source_locations)):
+                args.issue_source_locations, args.compact_read_retries, args.ground_generated_checks,
+                args.inline_issue_definitions)):
             parser.error("Use the pinned notebook settings with --from-scored")
         receipt = restage_scored(args.from_scored, args.directory, args.stage, args.run_name)
     else:
@@ -476,5 +513,7 @@ if __name__ == "__main__":
                         restore_requests=args.restore_requests_fixtures, checkout_imports=args.checkout_imports,
                         native_edit_guard=args.native_edit_guard, generate_checks=args.generate_issue_checks,
                         compact_retries=args.compact_edit_retries, preserve_tests=args.preserve_existing_tests,
-                        source_locations=args.issue_source_locations)
+                        source_locations=args.issue_source_locations, compact_read_retries=args.compact_read_retries,
+                        ground_generated_checks=args.ground_generated_checks,
+                        inline_issue_definitions=args.inline_issue_definitions)
     print(json.dumps(receipt, indent=2))
