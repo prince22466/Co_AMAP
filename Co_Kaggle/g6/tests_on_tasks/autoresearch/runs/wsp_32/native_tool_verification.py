@@ -24,6 +24,33 @@ def compiler_check(source, path):
             if str(warning.message).startswith("assertion is always true") and 1 <= warning.lineno <= len(lines)]
 
 
+def new_method_shadowing(original, candidate):
+    """Find an ordinary method newly defined more than once in the same class."""
+    def counts(source):
+        definitions = {}
+        for cls in ast.parse(source).body:
+            if not isinstance(cls, ast.ClassDef):
+                continue
+            methods = Counter(
+                node.name for node in cls.body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and not node.decorator_list
+                and not node.name.startswith("_")
+                and (args := node.args.posonlyargs + node.args.args)
+                and args[0].arg == "self"
+            )
+            for name, count in methods.items():
+                qualified = f"{cls.name}.{name}"
+                definitions[qualified] = max(count, definitions.get(qualified, 0))
+        return definitions
+
+    try:
+        before, after = counts(original), counts(candidate)
+    except (SyntaxError, RecursionError):
+        return None
+    return next((name for name, count in after.items() if count > max(1, before.get(name, 0))), None)
+
+
 def guarded_editor(apply_replacement):
     """Check the actual replacement result before SWE-gemma copies it back."""
     @wraps(apply_replacement)
@@ -48,6 +75,10 @@ def guarded_editor(apply_replacement):
                     message += (f"\nUse the current source at lines {context['start_line']}-{context['end_line']}:\n"
                                 f"{context['content']}")
                 raise ValueError(message) from error
+            if re.search(r"^\+[ \t]+(?:async )?def [A-Za-z]\w*\(", candidate.diff, re.MULTILINE):
+                if method := new_method_shadowing(content, candidate.new_content):
+                    raise ValueError(f"Candidate rejected before writing {filepath}. This would shadow {method}. "
+                                     "Edit the existing method definition.")
             if suspicious:
                 try:
                     existing = Counter(text for _, text in compiler_check(content, filepath))

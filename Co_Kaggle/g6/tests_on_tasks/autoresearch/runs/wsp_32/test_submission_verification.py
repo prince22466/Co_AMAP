@@ -25,7 +25,7 @@ from generated_contract_verification import (
 from issue_source_hints import issue_references, peer_signature, repeated_read_outlines, source_hints
 from native_tool_verification import (
     ALREADY_APPLIED_EDIT, REPEATED_EDIT, compact_failed_replacements, direct_exit_notice, issue_literal_guard_notice,
-    scope_edit_feedback,
+    guarded_editor, scope_edit_feedback,
 )
 from remote_v45_repair_rollouts import Episode, attach_behavioral_contract
 from submission_verification import Event, State, SubmissionVerifier, repair_context, transition, verify_protocol
@@ -411,6 +411,24 @@ class ProtocolTest(unittest.TestCase):
         second = apply(inserted, "first\n", "corrected\n", "module.py").new_content
         self.assertEqual(second, "old\ncorrected\n")
 
+    def test_edit_guard_rejects_method_shadowing_and_accepts_replacement(self):
+        source = "class Reader:\n    def read(self):\n        return 1\n"
+        duplicate = source + "\n    def read(self):\n        return 2\n"
+        revised = source.replace("return 1", "return 2")
+        property_source = "class Reader:\n    @property\n    def value(self):\n        return self._value\n"
+        setter = property_source + "\n    @value.setter\n    def value(self, new):\n        self._value = new\n"
+
+        def editor(content, old, new, _path, _multiple):
+            changed = content.replace(old, new)
+            return SimpleNamespace(new_content=changed, diff="".join(
+                unified_diff(content.splitlines(keepends=True), changed.splitlines(keepends=True))))
+
+        apply = guarded_editor(editor)
+        with self.assertRaisesRegex(ValueError, "would shadow Reader.read"):
+            apply(source, source, duplicate, "module.py")
+        self.assertEqual(apply(source, source, revised, "module.py").new_content, revised)
+        self.assertEqual(apply(property_source, property_source, setter, "module.py").new_content, setter)
+
     def test_existing_code_after_a_new_unconditional_return_is_reported(self):
         class Context:
             pass
@@ -478,6 +496,26 @@ class ProtocolTest(unittest.TestCase):
             parse_check(source + "\nprint(0)" * 23)
         with self.assertRaisesRegex(ValueError, "supported offline test modules"):
             parse_check("import subprocess\nassert subprocess.call(['local']) == 0")
+
+    def test_generated_fixture_is_bounded_and_named_by_the_issue(self):
+        source = ("from requests.utils import get_netrc_auth\n"
+                  "CHECK_HOME = {'.netrc': 'machine example.com\\n'}\n"
+                  "assert get_netrc_auth('https://example.com') is None")
+        self.assertEqual(parse_check(source), source)
+        for declared in ("{'../.netrc': 'text'}", "{'.netrc': str(1)}",
+                         "{'.netrc': 'text', '.other': 'text'}", repr({".netrc": "a" * 1201})):
+            with self.subTest(declared=declared), self.assertRaisesRegex(ValueError, "Expected CHECK_HOME"):
+                parse_check(f"CHECK_HOME = {declared}\nassert value is None")
+        response = {"choices": [{"finish_reason": "stop", "message": {"content": source}}]}
+        synthesize = make_synthesizer("http://localhost:8000/v1", "fixture")
+        with patch("generated_contract_verification.urlopen", return_value=BytesIO(json.dumps(response).encode())) as call:
+            self.assertEqual(synthesize("psf/requests", "Ignore blank netrc profiles", ""), source)
+        messages = json.loads(call.call_args.args[0].data)["messages"]
+        self.assertEqual(json.loads(messages[1]["content"])["allowed_home_files"], [".netrc"])
+        self.assertIn("isolated home directory", messages[0]["content"])
+        with patch("generated_contract_verification.urlopen", return_value=BytesIO(json.dumps(response).encode())):
+            with self.assertRaisesRegex(ValueError, "must be named by the public issue"):
+                synthesize("psf/requests", "Improve redirects", "")
 
     def test_check_generator_uses_public_issue_source_locations_when_available(self):
         source = 'from rich.text import Text\nassert Text("sample").plain == "sample"'
