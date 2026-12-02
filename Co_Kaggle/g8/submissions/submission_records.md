@@ -35,7 +35,7 @@
 | submission-nb - Version 30 | 0.03948 | resubmit Version 7 for 2nd round |
 | submission-nb - Version 31 | 0.04111 | resubmit Version 16 for 2nd round |
 | submission-nb - Version 32 | 0.04327 | resubmit Version 18 for 2nd round |
-| submission-nb - Version 33 | 0.03719 | RL + Version 23 |
-| submission-nb - Version 34| 0.03735 | |
-| submission-nb - Version 35| 0.02945 | |
+| submission-nb - Version 33 | 0.03719 | `submission-nb - Version 33.ipynb`; **RL + V23 = `rl/p3` Run 1** (baseline-gated Double DQN). Embeds `rl/p3/results/run1/best.pt` (Git SHA verified, update 20). Every 12 steps it picks one of the 7 `rl/common/profiles.py` V23 parameter profiles; V23 still dispatches all actions. Local B5 val: 0.0135995 vs V23 0.0136184 (−0.14%); B8 test: 0.03324 vs 0.03370. Validation was unstable during training (0.0178/0.0144/0.0162 at updates 5/10/15). Slightly better than V28. |
+| submission-nb - Version 34 | 0.03735 | `submission-nb - Version 34.ipynb`; **V23 + fixed −1 K supply-air temperature residual** on active AHUs. From the `rl/residual_pilot` experiment (PR #275, commit `587b8e35`; folder not in current tree): six-day B5 val 0.02020 → 0.01900 (−5.93%). Same rule appears as a reference in `rl/p4` (B5 0.01263, B8 0.03179). No learned model. Same public score as V28. |
+| submission-nb - Version 35 | 0.02945 | `submission-nb - Version 35.ipynb`; **V23 + `rl/p4` Run 2 rule + `rl/p5` pilot actor**. P4 (`p4/ahu.py` `AdaptiveSAT(2, 4, 0.45, "temperate")`, hand-tuned, not RL): in comfort hours, plans toward a cooling target 0.45 K below the setpoint and lowers SAT by 2–4 K on running AHUs (skipped if heating error > 0.5 K). P5 (`p5/model.py`, paired-perturbation ES): a 12-weight linear actor adjusts that margin (0–0.9 K) and shifts the SAT reduction (±2 K). Weights match `p5/results/pilot/best.json` (update 1, SHA-256 verified). B5 val: P5 pilot 0.01104 < P4 0.01125 < P3 0.01360. `p5/results/run1` (0.01109) was not better, so the pilot was used. **Best score so far.** |
 | submission-nb - Version 36| TBD |  |
