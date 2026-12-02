@@ -54,12 +54,17 @@ def evaluate(pool, root, actors, cases, steps, seeds):
     return rows
 
 
-def load_actor(path):
-    raw = path.read_bytes()
+def decode_actor(raw):
     saved = json.loads(raw)
     if saved["signature"] != SIGNATURE:
         raise ValueError("Invalid P5 checkpoint")
-    return ResidualActor(tuple(saved["weights"])), saved, hashlib.sha256(raw).hexdigest()
+    return ResidualActor(tuple(saved["weights"])), saved
+
+
+def load_actor(path):
+    raw = path.read_bytes()
+    actor, saved = decode_actor(raw)
+    return actor, saved, hashlib.sha256(raw).hexdigest()
 
 
 def checkpoint(weights, update, rows, origin="training"):
