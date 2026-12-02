@@ -4,16 +4,17 @@ P6 learns twelve weights for P5's cooling-margin and supply-temperature heads an
 
 ## Paired simulator results
 
-The comparator is the P5 pilot deployed in Version 35 (recorded public score 0.02945). The promotion target is a 15% reduction in the equally weighted mean scenario loss. P6's weights and response gain were frozen on training buildings before the two comparisons below.
+The comparator is the P5 pilot deployed in Version 35 (recorded public score 0.02945). The promotion target is a 15% reduction in the equally weighted mean scenario loss. P6's weights and response gain were frozen on training buildings before evaluation.
 
-| 864-step split | P5 pilot | P6 | Reduction | Weather traces improved |
+| Split and horizon | P5 pilot | P6 | Reduction | Weather traces improved |
 | --- | ---: | ---: | ---: | ---: |
-| Building 5 validation | 0.01103825 | 0.00830926 | 24.72% | 3/5 |
-| Building 8 test | 0.03071963 | 0.02467384 | 19.68% | 5/5 |
+| Building 5 validation, 864 steps | 0.01103825 | 0.00830926 | 24.72% | 3/5 |
+| Building 8 test, 864 steps | 0.03071963 | 0.02467384 | 19.68% | 5/5 |
+| Building 8 test, full episode | 0.03584176 | 0.02976511 | 16.95% | 5/5 |
 
-Building 5 gained most in Singapore and Atlanta. Denver and Phoenix regressed by 0.50% and 0.52%. On Building 8, mean comfort, energy and carbon loss all fell. Dropping each weather trace in turn leaves a Building 8 improvement of 15.90–26.37%. These comparisons use two public buildings and the repository's vendored physics. Hidden buildings and weather can change the ranking.
+Building 5 gained most in Singapore and Atlanta. Denver and Phoenix regressed by 0.50% and 0.52%. On Building 8, mean comfort, energy and carbon loss all fell. Dropping each weather trace in turn leaves a Building 8 improvement of 15.90–26.37%. The full replay ran each scenario to termination. The vendored simulator returned 8,641 transitions for the configured 8,640-step episode. Full-episode reductions ranged from 5.56% in Fairbanks to 42.99% in Singapore. These comparisons use two public buildings and the repository's vendored physics. Hidden buildings and weather can change the ranking.
 
-[Training returns](run1/training.json) · [Frozen checkpoint](run1/best.json) · [Validation pairs](run1/validation_864.json) · [Test pairs](run1/test_864.json)
+[Training returns](run1/training.json) · [Frozen checkpoint](run1/best.json) · [Validation pairs](run1/validation_864.json) · [Three-day test pairs](run1/test_864.json) · [Full-episode test pairs](run1/test_full.json)
 
 ## Training
 
