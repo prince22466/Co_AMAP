@@ -104,7 +104,7 @@ def load_controller(version: int, *, path: Path | None = None) -> type:
     module = ModuleType(f"g8_original_submission_v{version}")
     module.__dict__["smart_buildings_inference_server"] = SimpleNamespace(
         Policy=LocalPolicy)
-    exec(compile(source, str(source_path), "exec"), module.__dict__)
+    exec(compile(source, str(source_path), "exec", dont_inherit=True), module.__dict__)
     policy_class = getattr(module, "TransferPolicy", None)
     if not isinstance(policy_class, type) or not issubclass(policy_class, LocalPolicy):
         raise TypeError(f"Missing TransferPolicy in {source_path}")

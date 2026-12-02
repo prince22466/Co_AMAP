@@ -1,0 +1,39 @@
+# P6 · Train a comfort response policy against P5
+
+P6 learns twelve weights for P5's cooling-margin and supply-temperature heads and a gain controlling how aggressively the planner corrects a zone's temperature error during comfort and pre-occupancy. Inference uses gateway observations and building metadata. The standalone Version 36 notebook embeds the frozen checkpoint.
+
+## Paired simulator results
+
+The comparator is the P5 pilot deployed in Version 35 (recorded public score 0.02945). The promotion target is a 15% reduction in the equally weighted mean scenario loss. P6's weights and response gain were frozen on training buildings before the two comparisons below.
+
+| 864-step split | P5 pilot | P6 | Reduction | Weather traces improved |
+| --- | ---: | ---: | ---: | ---: |
+| Building 5 validation | 0.01103825 | 0.00830926 | 24.72% | 3/5 |
+| Building 8 test | 0.03071963 | 0.02467384 | 19.68% | 5/5 |
+
+Building 5 gained most in Singapore and Atlanta. Denver and Phoenix regressed by 0.50% and 0.52%. On Building 8, mean comfort, energy and carbon loss all fell. Dropping each weather trace in turn leaves a Building 8 improvement of 15.90–26.37%. These comparisons use two public buildings and the repository's vendored physics. Hidden buildings and weather can change the ranking.
+
+[Training returns](run1/training.json) · [Frozen checkpoint](run1/best.json) · [Validation pairs](run1/validation_864.json) · [Test pairs](run1/test_864.json)
+
+## Training
+
+1. Reuse 480 logged training episodes from P5 Run 1. For each of 60 perturbation directions, compute the positive-minus-negative loss difference on each of four paired building/weather cases. Normalize each difference by its paired mean with a 0.01 floor. Fit a regularized linear model of the directional derivatives, then take a bounded downhill step from the deployed P5 pilot. The training code checks every input scenario against the building-disjoint training split. Historical perturbations were sampled around different weights, so the fitted gradient is approximate.
+2. With the new heads fixed, directly evaluate four zone-response gains. Each gain receives the same five 432-step simulator episodes across four training buildings and five climates. The gain 0.38 minimized mean loss at 0.0117883. In an initial pilot-weight screen, gains of 1 and 2 increased training loss relative to the original 0.52, motivating the smaller search range. With only the new heads and the original gain, an exploratory Building 5 replay scored 0.01212788.
+3. Replay the frozen winner and the original P5 pilot with identical seeds on each evaluation case. The P5 Building 5 score reproduces the archived pilot. Each JSON report includes component losses, paired rows, the 15% cutoff and the count of improved traces.
+
+## Reproduce
+
+From the repository root in Python 3.12:
+
+```sh
+python -m pip install -r Co_Kaggle/g8/rl/p0/requirements-simulator.txt
+python -m Co_Kaggle.g8.rl.p6.train train --out p6_run
+python -m Co_Kaggle.g8.rl.p6.train validation --out p6_run
+python -m Co_Kaggle.g8.rl.p6.train test --out p6_run
+python -m Co_Kaggle.g8.rl.p6.train test --out p6_run --full
+python -m Co_Kaggle.g8.rl.p6.export p6_run/best.json p6.ipynb
+python -m Co_Kaggle.g8.rl.p6.check_export p6_run/best.json p6.ipynb
+python -m unittest Co_Kaggle.g8.rl.p6.test_p6
+```
+
+The export check compares both action arrays, including their dtypes, on every step of a 432-step training trace. The released notebook matched on all 432 steps, including 154 steps where its commands differed from V23. The official gateway runs the frozen policy without training.
