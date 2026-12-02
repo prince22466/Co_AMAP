@@ -5,12 +5,12 @@ from pathlib import Path
 
 from ..common.evaluation import comparison, mean_loss, save_json, split_scenarios
 from ..common.simulator import default_data_root, discover_scenarios, verify_training_manifest
-from ..p5.train import evaluate, load_actor, output_writer, read_json
-from ..p5.model import ResidualActor
+from ..p5.train import evaluate, output_writer, read_json
+from .checkpoint import P5_RUNS, load_checkpoint, load_pilot
 from .learning import fit_actor
 from .model import ResponseActor
 
-PILOT = Path(__file__).resolve().parents[1] / "p5/results/pilot/best.json"
+SEED = 42
 # One trace per climate, spanning all four training buildings.
 TRAIN = ["building_train_1/atlanta_2", "building_train_2/denver_8",
          "building_train_4/fairbanks_4", "building_train_7/phoenix_3",
@@ -20,13 +20,30 @@ RESPONSES = (0.12, 0.25, 0.38, 0.52)
 
 def score(pilot_rows, candidate_rows, checkpoint):
     report = comparison(pilot_rows, candidate_rows)
-    target = .85 * report["baseline_loss"]
-    return dict(report, seed=42, checkpoint=checkpoint, target_loss=target,
-                reduction_vs_p5=1 - report["rl_loss"] / report["baseline_loss"]
-                if report["baseline_loss"] else None,
-                meets_15_percent=report["baseline_loss"] > 0 and report["rl_loss"] <= target,
-                wins=sum(b["mean_loss"] < a["mean_loss"]
-                         for a, b in zip(pilot_rows, candidate_rows, strict=True)))
+    baseline = report["baseline_loss"]
+    loss = report["rl_loss"]
+    target = 0.85 * baseline
+    wins = sum(candidate["mean_loss"] < pilot["mean_loss"]
+               for pilot, candidate in zip(pilot_rows, candidate_rows, strict=True))
+    return dict(report, seed=SEED, checkpoint=checkpoint, target_loss=target,
+                reduction_vs_p5=1 - loss / baseline if baseline else None,
+                meets_15_percent=baseline > 0 and loss <= target, wins=wins)
+
+
+def train(pool, root, train_cases, steps, out):
+    if (out / "best.json").exists():
+        raise FileExistsError(f"Run already has a checkpoint. Choose a new --out directory: {out}")
+    if not set(TRAIN) <= set(train_cases):
+        raise ValueError("Invalid training split")
+    pilot, digest, _ = load_pilot()
+    history = read_json(P5_RUNS / "run1/history.json")
+    residual = fit_actor(pilot, history, set(train_cases))
+    actors = [ResponseActor(residual, gain) for gain in RESPONSES]
+    rows = evaluate(pool, root, actors, TRAIN, steps, range(SEED, SEED + len(TRAIN)))
+    winner = min(range(len(actors)), key=lambda index: mean_loss(rows[index]))
+    save_json(out / "training.json", dict(responses=RESPONSES, rows=rows, seed=SEED))
+    save_json(out / "best.json", dict(response=RESPONSES[winner], weights=residual.weights,
+                                      pilot_sha256=digest))
 
 
 def main():
@@ -50,31 +67,17 @@ def main():
     scenarios = discover_scenarios(root)
     verify_training_manifest(root, scenarios)
     splits = split_scenarios(scenarios)
-    pilot, _, digest = load_actor(PILOT)
     filename = "best.json" if args.mode == "train" else f"{args.mode}_{steps or 'full'}.json"
     with output_writer(args.out / filename), ProcessPoolExecutor(args.workers) as pool:
         if args.mode == "train":
-            if not set(TRAIN) <= set(splits["train"]):
-                raise ValueError("Invalid training split")
-            history = read_json(PILOT.parents[1] / "run1/history.json")
-            actor = fit_actor(pilot, history, set(splits["train"]))
-            actors = [ResponseActor(actor, r) for r in RESPONSES]
-            rows = evaluate(pool, root, actors, TRAIN, steps, range(42, 42 + len(TRAIN)))
-            best = min(range(len(rows)), key=lambda i: mean_loss(rows[i]))
-            save_json(args.out / "training.json", dict(responses=RESPONSES, rows=rows, seed=42))
-            save_json(args.out / "best.json", dict(response=RESPONSES[best], weights=actor.weights,
-                                                  pilot_sha256=digest))
-        else:
-            saved = read_json(args.out / "best.json")
-            if saved["pilot_sha256"] != digest:
-                raise ValueError("P5 checkpoint changed")
-            cases = splits[args.mode]
-            actor = ResponseActor(ResidualActor(tuple(saved["weights"])), saved["response"])
-            rows = evaluate(pool, root, [pilot, actor],
-                            cases, steps, range(42, 42 + len(cases)))
-            report = score(*rows, saved)
-            save_json(args.out / filename, report)
-            print(report["baseline_loss"], report["rl_loss"])
+            train(pool, root, splits["train"], steps, args.out)
+            return
+        pilot, actor, saved = load_checkpoint(args.out / "best.json")
+        cases = splits[args.mode]
+        rows = evaluate(pool, root, [pilot, actor], cases, steps, range(SEED, SEED + len(cases)))
+        report = score(*rows, saved)
+        save_json(args.out / filename, report)
+        print(f"P5 loss {report['baseline_loss']:.8f}, P6 loss {report['rl_loss']:.8f}")
 
 
 if __name__ == "__main__":

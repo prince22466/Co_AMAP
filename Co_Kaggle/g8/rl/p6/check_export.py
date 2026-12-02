@@ -6,9 +6,7 @@ import numpy as np
 
 from ..common.simulator import default_data_root, load_controller
 from ..p4.train import rollout
-from ..p5.model import ResidualActor
-from .model import ResponseActor
-from .train import read_json
+from .checkpoint import load_checkpoint
 
 
 class CompareActions:
@@ -35,8 +33,7 @@ if __name__ == "__main__":
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("notebook", type=Path)
     args = parser.parse_args()
-    saved = read_json(args.checkpoint)
-    actor = ResponseActor(ResidualActor(tuple(saved["weights"])), saved["response"])
+    _, actor, _ = load_checkpoint(args.checkpoint)
     check = CompareActions(args.notebook.resolve(), actor)
     result = rollout((default_data_root(), "building_train_2/singapore_1", 432, 46, check))
     if not check.changed_from_v23:

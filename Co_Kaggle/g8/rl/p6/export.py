@@ -5,18 +5,14 @@ import inspect
 import json
 from pathlib import Path
 
-from ..p5.model import ResidualActor
+from ..p5.train import read_json
+from .checkpoint import G8, load_checkpoint
 from .model import ResponseActor
-from .train import PILOT, load_actor, read_json
 
 
 def export(checkpoint, output):
-    saved = read_json(checkpoint)
-    pilot, _, digest = load_actor(PILOT)
-    if saved["pilot_sha256"] != digest:
-        raise ValueError("P5 checkpoint changed")
-    actor = ResponseActor(ResidualActor(tuple(saved["weights"])), saved["response"])
-    path = PILOT.parents[4] / "submissions/submission-nb - Version 35.ipynb"
+    pilot, actor, _ = load_checkpoint(checkpoint)
+    path = G8 / "submissions/submission-nb - Version 35.ipynb"
     nb = read_json(path)
     cell, = [c for c in nb["cells"] if "class TransferPolicy(" in "".join(c["source"])]
     source = "".join(cell["source"])
