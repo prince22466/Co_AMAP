@@ -37,3 +37,5 @@
 | submission-nb - Version 32 | 0.04327 | resubmit Version 18 for 2nd round |
 | submission-nb - Version 33 | 0.03719 | RL + Version 23 |
 | submission-nb - Version 34| 0.03735 | |
+| submission-nb - Version 35| 0.02945 | |
+| submission-nb - Version 36| 0.02945 | resubmit Version 26 for 2nd round |
