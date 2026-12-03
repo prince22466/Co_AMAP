@@ -106,7 +106,7 @@ def source_window(path, lines, center, reason):
 
 
 def repair_context(path, source, attempted=None):
-    """Show current source around a compiler location or a unique nearby anchor."""
+    """Show current source around a compiler location, duplicate target, or unique nearby anchor."""
     if not path.endswith(".py"):
         return None
     lines = source.splitlines()
@@ -117,6 +117,14 @@ def repair_context(path, source, attempted=None):
             return source_window(path, lines, error.lineno - 1, f"SyntaxError at line {error.lineno}: {error.msg}")
     if not attempted or not lines:
         return None
+    needle = attempted.strip()
+    if needle:
+        hits = [m.start() for m in re.finditer(re.escape(needle), source)]
+        if len(hits) >= 2:
+            l1 = source.count("\n", 0, hits[0]) + 1
+            l2 = source.count("\n", 0, hits[1]) + 1
+            return source_window(path, lines, l1 - 1,
+                                 f"Target occurs {len(hits)} times (e.g. lines {l1} and {l2}); include surrounding lines to disambiguate")
     attempted_lines = [line.strip()[:240] for line in attempted.splitlines() if line.strip()][:30]
     prefix = attempted_lines[:8]
     if not prefix:
@@ -130,14 +138,35 @@ def repair_context(path, source, attempted=None):
         score = SequenceMatcher(a=search, b="\n".join(candidate), autojunk=False).ratio()
         scores.append((score, i))
     scores.sort(reverse=True)
-    if not scores or scores[0][0] < 0.64 or (len(scores) > 1 and scores[0][0] - scores[1][0] < 0.04):
+    if scores and scores[0][0] >= 0.64 and (len(scores) == 1 or scores[0][0] - scores[1][0] >= 0.04):
+        anchor = scores[0][1]
+        current = (index for index in range(anchor, len(lines)) if lines[index].strip())
+        for wanted, index in zip(attempted_lines, current):
+            if wanted != lines[index].strip()[:240]:
+                return source_window(path, lines, index, f"Closest current source first differs at line {index + 1}")
+        return source_window(path, lines, anchor, "Closest current source to the failed replacement")
+
+    def norm_line(text):
+        return re.sub(r"\s+", " ", re.sub(r"\\+", r"\\", text.strip()))[:240]
+
+    norm_attempted = [norm_line(line) for line in attempted_lines]
+    norm_search = "\n".join(norm_attempted[:8])
+    norm_scores = []
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        candidate = [norm_line(item) for item in lines[i:i + len(prefix)]]
+        score = SequenceMatcher(a=norm_search, b="\n".join(candidate), autojunk=False).ratio()
+        norm_scores.append((score, i))
+    norm_scores.sort(reverse=True)
+    if not norm_scores or norm_scores[0][0] < 0.55 or (len(norm_scores) > 1 and norm_scores[0][0] - norm_scores[1][0] < 0.03):
         return None
-    anchor = scores[0][1]
+    anchor = norm_scores[0][1]
     current = (index for index in range(anchor, len(lines)) if lines[index].strip())
-    for wanted, index in zip(attempted_lines, current):
-        if wanted != lines[index].strip()[:240]:
-            return source_window(path, lines, index, f"Closest current source first differs at line {index + 1}")
-    return source_window(path, lines, anchor, "Closest current source to the failed replacement")
+    for wanted, index in zip(norm_attempted, current):
+        if wanted != norm_line(lines[index]):
+            return source_window(path, lines, index, f"Closest current source (normalized escapes) differs at line {index + 1}")
+    return source_window(path, lines, anchor, "Closest current source (normalized escapes) to the failed replacement")
 
 
 class SubmissionVerifier:

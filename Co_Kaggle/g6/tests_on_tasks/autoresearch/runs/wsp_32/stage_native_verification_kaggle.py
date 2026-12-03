@@ -428,6 +428,10 @@ def revise_scored_notebook(contents, stage_name, run_name, next_stage, next_run)
         f"run_name = {run_name!r}": f"run_name = {next_run!r}",
         f"{setup}{STAGE_SPLITS[stage_name]}}}": f"{setup}{STAGE_SPLITS[next_stage]}}}",
     }
+    return revise_notebook_lines(contents, fields)
+
+
+def revise_notebook_lines(contents, fields):
     notebook = json.loads(contents)
     seen = set()
     for cell in notebook["cells"]:
@@ -443,7 +447,33 @@ def revise_scored_notebook(contents, stage_name, run_name, next_stage, next_run)
     return (json.dumps(notebook) + "\n").encode()
 
 
-def scored_notebook_fingerprint(contents, stage_name, run_name):
+def quick20_provenance(issues):
+    if len(issues) != 20 or len(set(issues)) != 20:
+        raise ValueError("QUICK_20 requires 20 distinct task IDs")
+    return pilot_provenance(issues)
+
+
+def quick20_selector_fields(parent_run_name, run_name, snapshots):
+    checked = quick20_provenance(list(snapshots))
+    if checked != snapshots:
+        raise ValueError("QUICK_20 snapshots differ from the pinned task index")
+    disjoint_ids = "    assert set(TASK_IDS).isdisjoint(tasks[i].instance_id for i in QUICK_30)"
+    return {
+        "stage_name = 'quick30'": "stage_name = 'quick20'",
+        f"run_name = {parent_run_name!r}": f"run_name = {run_name!r}",
+        "provenance = {}": f"provenance = {snapshots!r}",
+        "TASK_IDS = list(provenance) if stage_name == 'pilot' else []":
+            "TASK_IDS = list(provenance) if stage_name in {'pilot', 'quick20'} else []",
+        disjoint_ids: disjoint_ids + " and {tuple(snapshot) for snapshot in provenance.values()}.isdisjoint("
+                                     "(tasks[i].repo, tasks[i].base_commit) for i in QUICK_30)",
+    }
+
+
+def scored_notebook_fingerprint(contents, stage_name, run_name, *, quick20_snapshots=None):
+    if stage_name == "quick20":
+        fields = quick20_selector_fields("scored-fingerprint", run_name, quick20_snapshots or {})
+        restored = revise_notebook_lines(contents, {new: old for old, new in fields.items()})
+        return scored_notebook_fingerprint(restored, "quick30", "scored-fingerprint")
     return digest(revise_scored_notebook(contents, stage_name, run_name, "quick15", "scored-fingerprint"))
 
 

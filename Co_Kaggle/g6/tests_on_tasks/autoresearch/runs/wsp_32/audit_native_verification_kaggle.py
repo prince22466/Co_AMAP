@@ -16,7 +16,8 @@ from generated_contract_verification import direct_passing_pytest
 from native_tool_verification import ALREADY_APPLIED_EDIT, REPEATED_EDIT
 from run_step5_and_step6 import QUICK_15_IDX, QUICK_30_EXTRA_IDX, get_task_ids
 from stage_native_verification_kaggle import (
-    APPROVED_PAYLOAD_SHA, CHAMPION, CHAMPION_SHA, FILES, KERNEL, TASK_SHA, digest, scored_notebook_fingerprint,
+    APPROVED_PAYLOAD_SHA, CHAMPION, CHAMPION_SHA, FILES, KERNEL, TASK_SHA, digest, quick20_provenance,
+    scored_notebook_fingerprint,
 )
 
 
@@ -283,8 +284,9 @@ def audit(directory):
         if key in run and run[key] != expected:
             raise ValueError("The runtime evaluator differs from the frozen notebook cells")
     fingerprint = None
-    if stage in {"quick15", "quick30"} and contents is not None and all(key in run for key in frozen_cells):
-        fingerprint = scored_notebook_fingerprint(contents, stage, launch["run_name"])
+    if stage in {"quick15", "quick20", "quick30"} and contents is not None and all(key in run for key in frozen_cells):
+        fingerprint = scored_notebook_fingerprint(contents, stage, launch["run_name"],
+                                                  quick20_snapshots=launch.get("quick20_snapshots"))
     if "scored_notebook_fingerprint" in launch and fingerprint != launch["scored_notebook_fingerprint"]:
         raise ValueError("The scored notebook differs from the pinned candidate")
     if run["task_index_sha256"] != TASK_SHA or run["adapter_sha256"] != CHAMPION_SHA or launch["adapter_sha256"] != CHAMPION_SHA:
@@ -296,8 +298,14 @@ def audit(directory):
         if run["pilot_snapshots"] != launch["pilot_snapshots"]:
             raise ValueError("The matched pilot snapshots differ from the launch")
     else:
-        indices = QUICK_15_IDX + (QUICK_30_EXTRA_IDX if stage == "quick30" else [])
-        ids = get_task_ids(indices)
+        if stage == "quick20":
+            snapshots = launch["quick20_snapshots"]
+            ids = list(snapshots)
+            if quick20_provenance(ids) != snapshots or run["pilot_snapshots"] != snapshots:
+                raise ValueError("The QUICK_20 snapshots differ from the pinned cohort")
+        else:
+            indices = QUICK_15_IDX + (QUICK_30_EXTRA_IDX if stage == "quick30" else [])
+            ids = get_task_ids(indices)
         if run["task_ids"] != ids or launch["run_name"] != run["run_name"] or stage != run["stage"]:
             raise ValueError("The scored result differs from the intended frozen run")
     expected_arms = {"control", "issue_check"} if stage == "pilot" else {"issue_check"}
@@ -307,6 +315,8 @@ def audit(directory):
         raise ValueError("Public issue checks differ from the launch")
     if run.get("requests_fixture_versions", []) != launch.get("requests_fixture_versions", []):
         raise ValueError("Requests fixture versions differ from the launch")
+    if run.get("portable_test_fixture_versions", {}) != launch.get("portable_test_fixture_versions", {}):
+        raise ValueError("Portable test fixture versions differ from the launch")
     if run.get("checkout_imports", False) != launch.get("checkout_imports", False):
         raise ValueError("The checkout import setting differs from the launch")
     if run.get("native_verification_sha256", {}) != launch.get("native_verification_sha256", {}):
@@ -484,6 +494,7 @@ def audit(directory):
               "checkpoint_protocol": run.get("checkpoint_protocol"),
               "preservation_checkpoint_protocol": run.get("preservation_checkpoint_protocol"),
               "requests_fixture_versions": run.get("requests_fixture_versions", []),
+              "portable_test_fixture_versions": run.get("portable_test_fixture_versions", {}),
               "report_sha256": digest(body), "arms": outcome}
     if stage == "pilot":
         control = set(outcome["control"]["resolved_ids"])

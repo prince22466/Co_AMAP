@@ -1,3 +1,5 @@
+import ast
+import asyncio
 import hashlib
 from difflib import unified_diff
 import json
@@ -14,18 +16,19 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from existing_test_verification import (
-    preservation_checkpoint_can_replace, preservation_hooks, verify_checkpoint_protocol,
+    RUNNER, preservation_checkpoint_can_replace, preservation_hooks, verify_checkpoint_protocol,
     verify_preservation_checkpoint_protocol,
 )
 from generated_contract_verification import (
-    Observation, baseline_api_evidence, baseline_usage_evidence, check_protocol, compact_public_issue,
+    Observation, baseline_api_evidence, baseline_usage_evidence, candidate_patch_regions, check_protocol, compact_public_issue,
     complete_setup_check, executor, generated_hooks, make_synthesizer, named_api_targets, original_patch_regions,
-    parse_check, run_check,
+    executable_check, original_test_setup, parse_check, public_example_on_read, public_reproducer, run_check,
 )
 from issue_source_hints import issue_references, peer_signature, repeated_read_outlines, source_hints
 from native_tool_verification import (
-    ALREADY_APPLIED_EDIT, REPEATED_EDIT, compact_failed_replacements, direct_exit_notice, issue_literal_guard_notice,
-    guarded_editor, scope_edit_feedback,
+    ALREADY_APPLIED_EDIT, REPEATED_EDIT, accidental_deletion_guard, compact_failed_replacements, compact_model_history,
+    compact_repeated_edit_history, direct_exit_notice, guarded_editor, issue_literal_guard_notice, removed_import_notice,
+    scope_edit_feedback,
 )
 from remote_v45_repair_rollouts import Episode, attach_behavioral_contract
 from submission_verification import Event, State, SubmissionVerifier, repair_context, transition, verify_protocol
@@ -214,6 +217,82 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual([row["line"] for row in first["issue_source_locations"]], [22])
         self.assertEqual(read(context, "package/module.py"), native_reply)
         self.assertEqual(context.reads, 1)
+
+    def test_source_preview_keeps_filename_only_hints(self):
+        class Context:
+            remaining_time_seconds = 180
+
+        native_reply = json.dumps({"status": "ok", "filepath": "package/module.py",
+                                   "start_line": 1, "end_line": 2, "content": "import os\n"})
+
+        def native_read(ctx, path, **kwargs):
+            return native_reply
+
+        @wraps(native_read)
+        def read(ctx, path, **kwargs):
+            return native_read(ctx, path, **kwargs)
+
+        locations = [{"path": "package/other.py", "line": 1}]
+        guarded = source_hints(read, lambda _ctx: locations, inline_definitions=True)
+        reply = json.loads(guarded(Context(), "package/module.py"))
+        self.assertEqual(reply["issue_source_locations"], locations)
+        self.assertEqual(reply["content"], "import os\n")
+
+    def test_existing_test_diagnostic_reports_the_selected_original_case_parameters(self):
+        body = [node for node in ast.parse(RUNNER).body
+                if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef))]
+        diagnostics = {}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "<preservation diagnostics>", "exec"), diagnostics)
+        frame = "tests/test_flags.py:5: in test_flag"
+        lines = [
+            "____ test_flag[other] ____",
+            frame,
+            "        key      = 'other'",
+            "        expected = 0",
+            "____ test_flag[chosen] ____",
+            frame,
+            "        key      = 'chosen'",
+            "        expected = 1",
+            "        internal = 'exclude'",
+            "==== short test summary info ====",
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            test_path = root / "tests/test_flags.py"
+            test_path.parent.mkdir()
+            test_path.write_text(
+                "import pytest\n"
+                "@pytest.mark.parametrize(argnames=('key', 'expected'), argvalues=[])\n"
+                "def test_flag(key, expected, monkeypatch):\n"
+                "    monkeypatch.setenv('MODE', 'preview')\n"
+                "    assert lookup(key) == expected\n",
+                encoding="utf-8",
+            )
+            section = diagnostics["failure_section"](lines, "tests/test_flags.py::test_flag[chosen]")
+            values = diagnostics["original_case_inputs"](root, "tests/test_flags.py", frame, section)
+        self.assertEqual(values, "Test parameter values: key='chosen', expected=1\n"
+                                 "Environment declared in the original test: MODE='preview'")
+
+    def test_test_selection_prioritizes_behavior_over_generic_module_stems(self):
+        body = [node for node in ast.parse(RUNNER).body
+                if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef))]
+        runner = {}
+        exec(compile(ast.Module(body=body, type_ignores=[]), "<preservation selectors>", "exec"), runner)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "pkg").mkdir()
+            (root / "tests").mkdir()
+            (root / "pkg/utils.py").write_text("def cache_scopes():\n    return ()\n", encoding="utf-8")
+            (root / "tests/test_utils.py").write_text("from pkg import utils\ndef test_display():\n    pass\n",
+                                                     encoding="utf-8")
+            (root / "tests/test_security_scopes.py").write_text(
+                "from pkg.utils import cache_scopes\ndef test_security_scopes():\n    assert cache_scopes() == ()\n",
+                encoding="utf-8",
+            )
+            diff = ("--- a/pkg/utils.py\n+++ b/pkg/utils.py\n@@ -1,2 +1,2 @@\n"
+                    " def cache_scopes():\n-    return ()\n+    return ('read',)\n")
+            selected = runner["select_original_tests"](root, diff, "Fix cached security scopes", ["tests/test_utils.py"])
+            self.assertEqual(selected[0], "tests/test_security_scopes.py")
 
     def test_existing_test_gate_rechecks_an_edited_patch(self):
         excerpt = {"filepath": "package/module.py", "start_line": 7, "end_line": 7,
@@ -429,6 +508,90 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(apply(source, source, revised, "module.py").new_content, revised)
         self.assertEqual(apply(property_source, property_source, setter, "module.py").new_content, setter)
 
+    def test_edit_guard_rebases_only_a_unique_exact_inner_change(self):
+        source = ("def parse(value):\n    label = 'current'\n    payload = value.strip()\n"
+                  "    length = len(payload)\n    marker = length + 1\n    return payload, marker\n")
+        old = source.replace("'current'", "'obsolete'")
+        new = old.replace("marker = length + 1", "marker = length + 2")
+
+        def editor(content, before, after, _path, _multiple):
+            if content.count(before) != 1:
+                raise ValueError("Failed to replace: old_string not found")
+            changed = content.replace(before, after)
+            return SimpleNamespace(new_content=changed, diff="".join(
+                unified_diff(content.splitlines(keepends=True), changed.splitlines(keepends=True))))
+
+        apply = guarded_editor(editor)
+        self.assertEqual(apply(source, old, new, "module.py").new_content,
+                         source.replace("marker = length + 1", "marker = length + 2"))
+        for ambiguous_or_changed in (source + "\n" + source.replace("parse(", "parse_next("),
+                                     source.replace("marker = length + 1", "marker = length + 3")):
+            with self.assertRaisesRegex(ValueError, "old_string not found"):
+                apply(ambiguous_or_changed, old, new, "module.py")
+
+    def test_edit_guard_explicit_reference_selects_one_owner_and_rejects_stale_range(self):
+        body = "        cleaned = value.strip()\n        return cleaned\n"
+        first = "class First:\n    def parse(self, value):\n" + body
+        second = "class Second:\n    def parse(self, value):\n" + body
+        source = first + "\n" + second
+
+        def editor(content, before, after, _path, _multiple):
+            if content.count(before) != 1:
+                raise ValueError("Ambiguous old_string")
+            changed = content.replace(before, after)
+            return SimpleNamespace(new_content=changed, diff="".join(
+                unified_diff(content.splitlines(keepends=True), changed.splitlines(keepends=True))))
+
+        apply = guarded_editor(editor)
+        replacement = body.replace("cleaned\n", "cleaned.lower()\n")
+        with self.assertRaisesRegex(ValueError, r"Second.parse \(lines 8-9\)") as report:
+            apply(source, body.rstrip("\n"), replacement, "module.py")
+        anchor = str(report.exception).split("old_string=")[-1]
+        self.assertEqual(apply(source, anchor, replacement, "module.py").new_content,
+                         first + "\n" + second.replace(body, replacement))
+        with self.assertRaisesRegex(ValueError, "source range is stale"):
+            apply(source + "\n# updated", anchor, replacement, "module.py")
+
+    def test_edit_history_compaction_keeps_tool_pair_ids_and_unrelated_content(self):
+        def part(data):
+            return SimpleNamespace(model_dump=lambda **_: data)
+
+        def pair(identifier, response_id=None):
+            call = {"name": "edit_file", "id": identifier, "args": {"old_string": "old", "new_string": "new"}}
+            response = {"name": "edit_file", "id": response_id or identifier, "parts": [], "response": {
+                "status": "error", "error_type": "FileEditError", "error_message": REPEATED_EDIT,
+            }}
+            return [SimpleNamespace(role="model", parts=[part({"function_call": call})]),
+                    SimpleNamespace(role="user", parts=[part({"function_response": response})])]
+
+        first, middle, last = (pair(i) for i in ("1", "2", "3"))
+        user = SimpleNamespace(role="user", parts=[part({"text": "Recheck the fixture."})])
+        broken = pair("4", "different")
+        source = [*first, *middle, *last, user, *broken]
+        self.assertEqual(compact_repeated_edit_history(source), [*first, *last, user, *broken])
+        separated = [*first, user, *middle, *last]
+        self.assertIs(compact_repeated_edit_history(separated), separated)
+
+        class Request(SimpleNamespace):
+            def model_copy(self, *, update):
+                return Request(**(vars(self) | update))
+
+        class Model:
+            async def generate_content_async(self, llm_request, stream=False):
+                yield llm_request.contents, stream
+
+        async def send(request):
+            return [row async for row in Model().generate_content_async(request, stream=True)]
+
+        request = Request(contents=source, cache_metadata=None, previous_interaction_id=None)
+        original = Model.generate_content_async
+        with compact_model_history(Model):
+            self.assertEqual(asyncio.run(send(request)), [([*first, *last, user, *broken], True)])
+            self.assertIs(request.contents, source)
+            cached = Request(contents=source, cache_metadata={"valid": True}, previous_interaction_id=None)
+            self.assertEqual(asyncio.run(send(cached)), [(source, True)])
+        self.assertIs(Model.generate_content_async, original)
+
     def test_existing_code_after_a_new_unconditional_return_is_reported(self):
         class Context:
             pass
@@ -493,7 +656,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(parse_check(source), source)
         self.assertEqual(parse_check(f"```python\n{source}\n```"), source)
         with self.assertRaisesRegex(ValueError, "bounded Python check"):
-            parse_check(source + "\nprint(0)" * 23)
+            parse_check(source + "\nprint(0)" * 37)
         with self.assertRaisesRegex(ValueError, "supported offline test modules"):
             parse_check("import subprocess\nassert subprocess.call(['local']) == 0")
 
@@ -660,11 +823,17 @@ class ProtocolTest(unittest.TestCase):
             wrong = executor("from module import run\nassert run(False) == 3", api_targets=named,
                              original_regions=region)
             right = executor("from module import run\nassert run(True) == 3", api_targets=named,
-                             original_regions=region)
+                             original_regions=region, monitor_candidate=True)
             self.assertEqual(run_check(ctx, wrong), (Observation.UNKNOWN,
                               "The check did not reach the edited region in the original source."))
             self.assertIs(run_check(ctx, right)[0], Observation.ASSERTION)
-            self.assertIs(run_check(ctx, right, patch=diff)[0], Observation.PASS)
+            reached = candidate_patch_regions(diff)
+            self.assertEqual(reached, (("module.py", 3),))
+            self.assertIs(run_check(ctx, right, patch=diff, candidate_regions=reached)[0], Observation.PASS)
+            irrelevant = executor("from module import run\nassert run(False) == 2", api_targets=named,
+                                  original_regions=region, monitor_candidate=True)
+            self.assertEqual(run_check(ctx, irrelevant, patch=diff, candidate_regions=reached),
+                             (Observation.UNKNOWN, "The check did not execute the changed behavior in the candidate."))
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_existing_fixture_call_detects_a_regression_before_synthesis(self):
@@ -758,6 +927,8 @@ class ProtocolTest(unittest.TestCase):
                 self.docker = self
 
             def exec(self, _sandbox, command, *, timeout):
+                if command.startswith("cd /workspace && find tests"):
+                    return SimpleNamespace(exit_code=0, stdout="")
                 if "PRESERVATION_RESULT" not in command:
                     return SimpleNamespace(exit_code=0, stdout=self.diff)
                 if self.mutate_after_check:
@@ -775,6 +946,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(reply["details"]["exit_code"], 1)
         self.assertNotIn("stdout", reply["details"])
         self.assertEqual(reply["preservation_verification"]["diagnostic"], "AttributeError: missing method")
+        self.assertEqual(json.loads(command(ctx, "pytest tests/")), reply)
         focused = json.loads(command(ctx, "pytest tests/test_other.py"))
         self.assertEqual(focused["details"], json.loads(native_reply)["details"])
         self.assertEqual(focused["error_type"], "CommandError")
@@ -789,6 +961,107 @@ class ProtocolTest(unittest.TestCase):
         changed.check_status = "passed"
         changed.mutate_after_check = True
         self.assertNotIn("preservation_verification", json.loads(command(changed, "pytest")))
+
+        missing_reply = json.dumps({"status": "error", "error_type": "CommandError", "details": {
+            "exit_code": 4, "stderr": "ERROR: file or directory not found: tests/test_guessed.py"}})
+        _, missing_command = preservation_hooks(lambda *_: "{}", lambda *_: missing_reply, lambda diff, **_: diff)
+        routed = json.loads(missing_command(Context(), "pytest tests/test_guessed.py"))
+        self.assertIn("tests/test_module.py", routed["error_message"])
+        self.assertEqual(routed["preservation_verification"]["status"], "failed")
+
+        observed_calls = []
+
+        class Observed(Context):
+            def exec(self, sandbox, command, *, timeout):
+                if "PRESERVATION_RESULT" in command:
+                    observed_calls.append(json.loads(shlex.split(command)[-1])[-1])
+                return super().exec(sandbox, command, timeout=timeout)
+
+        failing_reply = json.dumps({"status": "error", "details": {"exit_code": 1,
+            "stdout": "FAILED tests/nested/test_visible.py::test_state - AssertionError: actual != expected"}})
+        _, preserve_failure = preservation_hooks(lambda *_: "{}", lambda *_: failing_reply, lambda diff, **_: diff)
+        self.assertEqual(json.loads(preserve_failure(Observed(), "pytest"))["preservation_verification"]["status"], "failed")
+        self.assertEqual(observed_calls, ["tests/nested/test_visible.py"])
+
+    def test_public_reproducer_accepts_comments_but_keeps_import_rules_and_execution_bound(self):
+        check = "from rich import print as render\n" + "# explanatory comment\n" * 38 + "assert render is not None"
+
+        def fenced(source):
+            return f"Description\r\n```py\r\n{source}\r\n```\r\n"
+
+        self.assertIn("assert render is not None", public_reproducer(fenced(check), "Textualize/rich"))
+        self.assertEqual(public_reproducer(fenced("from rich import print as render\nrender(1)"), "Textualize/rich"), "")
+        self.assertEqual(public_reproducer(fenced("import os\n" + check), "Textualize/rich"), "")
+        self.assertEqual(public_reproducer(fenced(check + "\nvalue = 1" * 36), "Textualize/rich"), "")
+
+    def test_standalone_public_example_runs_once_and_preserves_a_fixture_test(self):
+        script = "from rich.text import Text\ndef test_repro():\n    assert Text('sample').plain == 'other'"
+        self.assertEqual(executable_check(script), script + "\ntest_repro()")
+        with_fixture = script.replace("test_repro()", "test_repro(monkeypatch)")
+        self.assertEqual(executable_check(with_fixture), with_fixture)
+        explicit = script + "\ntest_repro()"
+        self.assertEqual(executable_check(explicit), explicit)
+
+        class Context:
+            remaining_time_seconds = 160
+            task = SimpleNamespace(problem_statement=f"Example\n```py\n{script}\n```\n", repo="Textualize/rich")
+
+        read = public_example_on_read(lambda *_: '{"status":"ok","content":"original"}')
+        ctx = Context()
+        with patch("generated_contract_verification.run_check", return_value=(Observation.ASSERTION, "assert example")) as check:
+            first = json.loads(read(ctx, "rich/text.py"))
+            self.assertEqual(first["public_example_baseline"]["diagnostic"], "assert example")
+            self.assertNotIn("public_example_baseline", json.loads(read(ctx, "rich/text.py")))
+        self.assertEqual(check.call_count, 1)
+
+    def test_worker_thread_can_qualify_the_api_and_candidate_region(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = ("from concurrent.futures import ThreadPoolExecutor\n\n"
+                      "def result():\n    return 8\n\n"
+                      "def exercise():\n    with ThreadPoolExecutor() as pool:\n"
+                      "        return pool.submit(result).result()\n")
+            (root / "example.py").write_text(module, encoding="utf-8")
+            probe = executor("from example import exercise\nassert exercise() == 8",
+                             api_targets=(("example.py", "result"),), monitor_candidate=True)
+
+            def execute(regions):
+                import os
+                return subprocess.run([sys.executable, "-B", "-c", probe], cwd=root, capture_output=True,
+                                      text=True, timeout=8, env=dict(os.environ, WSP_ORIGINAL_PROBE="0",
+                                                                     WSP_CANDIDATE_PROBE_REGIONS=json.dumps(regions)))
+
+            actual = execute([["example.py", 4]])
+            self.assertEqual(actual.returncode, 0, actual.stderr)
+            self.assertEqual(actual.stdout.strip(), "PUBLIC_ISSUE_PASSED")
+            self.assertIn("PUBLIC_ISSUE_CANDIDATE_REGION_NOT_REACHED", execute([["example.py", 9]]).stdout)
+
+    def test_removed_import_feedback_is_scope_aware(self):
+        original = "from codes import BAD_REQUEST\ndef response():\n    return BAD_REQUEST\n"
+        candidate = original.split("\n", 1)[1]
+        self.assertEqual(removed_import_notice(original, candidate)["symbol"], "BAD_REQUEST")
+        self.assertIsNone(removed_import_notice(original, candidate.replace("response()", "response(BAD_REQUEST)")))
+        self.assertIsNone(removed_import_notice(original, "BAD_REQUEST = 400\n" + candidate))
+        self.assertIsNone(removed_import_notice(original, candidate.replace("BAD_REQUEST", "400")))
+
+    def test_original_test_setup_preserves_real_imports_and_call_without_the_test_expectation(self):
+        source = ("import os\nfrom fastapi import FastAPI\nfrom fastapi.testclient import TestClient\n"
+                  "app = FastAPI()\nclient = TestClient(app)\n\n"
+                  "def test_health():\n    response = client.get('/status')\n    assert response.status_code == 200\n\n"
+                  "def test_form():\n    response = client.post('/items', data={'title': 'item'})\n"
+                  "    assert response.status_code == 201\n")
+        lines = original_test_setup(source, "Fix handling of form data")
+        self.assertEqual(lines, ["from fastapi import FastAPI", "from fastapi.testclient import TestClient",
+                                 "app = FastAPI()", "client = TestClient(app)",
+                                 "response = client.post('/items', data={'title': 'item'})"])
+        self.assertEqual(original_test_setup("from fastapi import FastAPI\nclient = FastAPI()", "issue"), [])
+        probe = "from fastapi import FastAPI\nassert FastAPI().title == 'changed title'"
+        response = {"choices": [{"finish_reason": "stop", "message": {"content": probe}}]}
+        generate = make_synthesizer("http://localhost:8000/v1", "fixture")
+        with patch("generated_contract_verification.urlopen", return_value=BytesIO(json.dumps(response).encode())) as call:
+            self.assertEqual(generate("fastapi/fastapi", "Fix handling of form data", "", original_test_setup=lines), probe)
+        messages = json.loads(call.call_args.args[0].data)["messages"]
+        self.assertEqual(json.loads(messages[1]["content"])["original_test_api_setup"], lines)
 
     def test_issue_compaction_keeps_public_behavior_and_reproduction(self):
         issue = ("Change table output\r\n\r\n## Type of changes\r\n\r\n- [x] Bug fix\r\n"
@@ -860,6 +1133,49 @@ class ProtocolTest(unittest.TestCase):
             self.assertEqual((root / name).read_bytes(), source.encode())
             with self.assertRaises(FileExistsError):
                 attach_behavioral_contract(row, root, "raise AssertionError")
+
+    def test_grounded_check_failing_both_snapshots_is_advisory(self):
+        diff = "--- a/pkg/module.py\n+++ b/pkg/module.py\n@@ -1 +1 @@\n-return old\n+return new\n"
+
+        class Context:
+            remaining_time_seconds = 180
+            container_id = "trial"
+            submitted_patch = None
+            patch_submitted = False
+            task = SimpleNamespace(repo="owner/package", problem_statement="Return the new value", test_files=[])
+
+            def __init__(self):
+                self.docker = self
+
+            def exec(self, _sandbox, _command, *, timeout):
+                return SimpleNamespace(exit_code=0, stdout=diff)
+
+        def capture(ctx):
+            ctx.submitted_patch = diff
+            ctx.patch_submitted = True
+            return '{"status":"ok"}'
+
+        ctx = Context()
+        submit, _ = generated_hooks(capture, lambda *_: "{}", lambda *_a, **_kw: "assert response == 3",
+                                    lambda patch, **_: patch, ground_api=True)
+        with patch("generated_contract_verification.baseline_api_evidence", return_value=[]), patch(
+                "generated_contract_verification.run_check",
+                side_effect=[(Observation.ASSERTION, "original defect"), (Observation.ASSERTION, "probe failed")]):
+            response = json.loads(submit(ctx))
+        self.assertEqual(response["status"], "ok")
+        self.assertEqual(response["generated_verification"]["disposition"], "advisory")
+        self.assertEqual(response["generated_verification"]["diagnostic"], "probe failed")
+        self.assertEqual(ctx.submitted_patch, diff)
+
+    def test_deletion_guard_allows_only_the_explicitly_requested_rename(self):
+        original = "class Reader:\n    def complete(self): pass\n    def keep(self): pass\n"
+        renamed = original.replace("def complete", "def reset")
+        issue = "Rename `Reader.complete` -> `.reset`."
+        self.assertIn("Reader.complete", accidental_deletion_guard(original, renamed))
+        self.assertIsNone(accidental_deletion_guard(original, renamed, issue))
+        self.assertIn("Reader.keep", accidental_deletion_guard(
+            original, renamed.replace("    def keep(self): pass\n", ""), issue
+        ))
 
     def test_python_edit_validation_precedes_source_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -965,3 +1281,197 @@ class ProtocolTest(unittest.TestCase):
             self.assertIsNone(gate.certified)
             self.assertEqual(gate.phase, State.UNCHECKED)
             self.assertFalse(gate.verify(lambda _: self.fail("Expired check executed"), digest, lambda: 0)[0])
+
+    def test_v33_locator_finds_literals_stems_private_helpers_and_skips_overload(self):
+        from issue_source_hints import LOCATOR, attach_locations_once
+        from weakref import WeakSet
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            pkg = root / "mypkg"
+            pkg.mkdir()
+            (pkg / "console.py").write_text(
+                "from typing import overload\n"
+                "class Prompt:\n"
+                "    @overload\n"
+                "    def ask(self, a: str) -> str: ...\n"
+                "    def ask(self, a: str) -> str:\n"
+                "        return a\n"
+                "class Console:\n"
+                "    def __init__(self, env):\n"
+                "        self.compat = env.get('TTY_COMPATIBLE')\n",
+                encoding="utf-8",
+            )
+            (pkg / "style.py").write_text(
+                "class Style:\n"
+                "    def clear_meta_and_links(self):\n"
+                "        return self\n",
+                encoding="utf-8",
+            )
+            (pkg / "_wrap.py").write_text(
+                "class Segment:\n"
+                "    def _split_cells(self, text):\n"
+                "        return text\n",
+                encoding="utf-8",
+            )
+            (pkg / "transport.py").write_text(
+                "def forward(connection):\n"
+                "    return connection.open_remote()\n"
+                "def cached(connection):\n"
+                "    return connection.open_remote if connection.empty else None\n",
+                encoding="utf-8",
+            )
+
+            def run_loc(problem):
+                syms, words = issue_references(problem)
+                res = subprocess.run(
+                    [sys.executable, "-c", LOCATOR, json.dumps(["mypkg", syms, words])],
+                    cwd=root, capture_output=True, text=True, check=True,
+                )
+                return json.loads(res.stdout)
+
+            m_lit = run_loc("Add `TTY_INTERACTIVE` alongside `TTY_COMPATIBLE`.")
+            self.assertTrue(any(row["symbol"] == "Console.__init__" and row.get("focus_line") == 9 for row in m_lit), m_lit)
+            m_ov = run_loc("Update Prompt.ask option")
+            self.assertTrue(any(row["symbol"] == "Prompt.ask" and row["line"] == 5 for row in m_ov), m_ov)
+            m_stem = run_loc("Clear hashed cache when clearing meta.")
+            self.assertTrue(any(row["symbol"] == "Style.clear_meta_and_links" for row in m_stem), m_stem)
+            m_priv = run_loc("Segment.split_cells fix")
+            self.assertTrue(any(row["symbol"] == "Segment._split_cells" for row in m_priv), m_priv)
+            self.assertEqual(run_loc("Retry ExternalClient.open_remote()")[0],
+                             {"path": "mypkg/transport.py", "line": 1, "end_line": 2,
+                              "focus_line": 2, "symbol": "forward"})
+            self.assertEqual(run_loc("Fix the `transport.py` module")[0],
+                             {"path": "mypkg/transport.py", "line": 1})
+            traceback = 'Unexpected error\n  File "/tmp/mypkg/transport.py", line 2, in forward\n'
+            self.assertEqual(run_loc(traceback)[0]["symbol"], "forward")
+            self.assertEqual(run_loc("Use `ExternalClient.empty` with `Prompt.ask`")[1]["symbol"], "cached")
+
+            class Ctx:
+                pass
+            ctx = Ctx()
+            payload = {"status": "ok"}
+            self.assertTrue(attach_locations_once(ctx, payload, lambda _: m_stem, attempted=WeakSet()))
+            self.assertIn("issue_source_locations", payload)
+
+    def test_v33_repair_context_handles_multi_occurrence_and_raw_backslashes(self):
+        source = (
+            "re_ansi = re.compile(\n"
+            "    r\"\"\"\n"
+            "(?:\\x1b\\](.*?)\\x1b\\\\)|\n"
+            "(?:\\x1b([(@-Z\\\\-_]|\\[[0-?]*[ -/]*[@-~]))\n"
+            "\"\"\"\n"
+            ")\n"
+            "def first():\n    x = 1\n    return x\n"
+            "def second():\n    x = 1\n    return x\n"
+        )
+        dup = repair_context("mod.py", source, "    x = 1\n    return x")
+        self.assertIsNotNone(dup)
+        self.assertIn("occurs 2 times", dup["reason"])
+
+        raw_ctx = repair_context("mod.py", source, "re_ansi = re.compile(\n    r\"\"\"\n(?:\\x1b\\](.*?)\\x1b\\)|\n(?:\\x1b([(@-Z\\-_]|\\[[0-?]*[ -/]*[@-~]))\n")
+        self.assertIsNotNone(raw_ctx)
+        self.assertIn("re_ansi", raw_ctx["content"])
+
+    def test_v33_guarded_editor_blocks_accidental_deletions_duplicates_and_warns_overload(self):
+        from native_tool_verification import overload_mismatch_notice
+
+        def editor(content, old, new, _path, _multiple):
+            changed = content.replace(old, new, 1)
+            return SimpleNamespace(new_content=changed, diff="".join(
+                unified_diff(content.splitlines(keepends=True), changed.splitlines(keepends=True))))
+
+        apply = guarded_editor(editor)
+        proxy_src = "class FileProxy:\n    def __getattr__(self, name):\n        return getattr(self.__f, name)\n"
+        proxy_bad = "class FileProxy:\n    def isatty(self):\n        return True\n"
+        with self.assertRaisesRegex(ValueError, "removes existing method FileProxy.__getattr__"):
+            apply(proxy_src, proxy_src, proxy_bad, "file_proxy.py")
+
+        init_src = "class Theme:\n    def __init__(self):\n        self._bg = 'black'\n        self._fg = 'white'\n"
+        init_bad = "class Theme:\n    def __init__(self):\n        self._fg = 'white'\n    def clear_cache(self):\n        pass\n"
+        with self.assertRaisesRegex(ValueError, "deletes self._bg in Theme.__init__"):
+            apply(init_src, init_src, init_bad, "syntax.py")
+
+        dup_src = "def f(x):\n    if x is None:\n        return 1\n    return 2\n"
+        dup_bad = "def f(x):\n    if x is None:\n        return 1\n    if x is None:\n        return 1\n    return 2\n"
+        with self.assertRaisesRegex(ValueError, "duplicate consecutive statement"):
+            apply(dup_src, dup_src, dup_bad, "routing.py")
+
+        ov_before = (
+            "from typing import overload\nclass P:\n    @overload\n    def ask(self, a: str) -> str: ...\n"
+            "    def ask(self, a: str) -> str:\n        return a\n"
+        )
+        ov_after = (
+            "from typing import overload\nclass P:\n    @overload\n    def ask(self, a: str, cs: bool = True) -> str: ...\n"
+            "    def ask(self, a: str) -> str:\n        return a\n"
+        )
+        notice = overload_mismatch_notice(ov_before, ov_after)
+        self.assertIsNotNone(notice)
+        self.assertEqual(notice["missing_parameters"], ["cs"])
+
+    def test_v33_preservation_maps_underscore_modules_retains_patch_and_blocks_empty_submit(self):
+        from existing_test_verification import existing_test_paths
+
+        self.assertEqual(existing_test_paths("+++ b/rich/_wrap.py\n"), ["tests/test__wrap.py", "tests/test_wrap.py"])
+
+        class Context:
+            remaining_time_seconds = 180
+            container_id = "trial"
+            submitted_patch = None
+            patch_submitted = False
+            task = SimpleNamespace(test_files=["pyproject.toml"])
+            diff = "+++ b/pyproject.toml\n+py>=3.9\n"
+
+            def __init__(self):
+                self.docker = self
+
+            def exec(self, _sandbox, _command, *, timeout):
+                return SimpleNamespace(exit_code=0, stdout=self.diff)
+
+        def submit(ctx):
+            ctx.submitted_patch = ctx.diff
+            ctx.patch_submitted = True
+            return json.dumps({"status": "ok", "patch_size": len(ctx.diff)})
+
+        guard, _ = preservation_hooks(submit, lambda *_: "{}", lambda diff, **_: "" if "pyproject.toml" in diff else diff)
+        ctx = Context()
+        empty_err = json.loads(guard(ctx))
+        self.assertEqual(empty_err["error_type"], "EmptySourcePatch")
+        self.assertIsNone(ctx.submitted_patch)
+
+        ctx.diff = "+++ b/pkg/mod.py\n+fix\n"
+        ok = json.loads(guard(ctx))
+        self.assertEqual(ok["status"], "ok")
+        saved = ctx.submitted_patch
+        ctx.diff = "+++ b/pyproject.toml\n+only_protected\n"
+        retained = json.loads(guard(ctx))
+        self.assertEqual(retained["status"], "ok")
+        self.assertEqual(retained["generated_verification"]["status"], "retained_earlier_patch")
+        self.assertEqual(ctx.submitted_patch, saved)
+
+    def test_v33_generated_contract_rejects_masked_assert_false_and_covers_pure_insertions(self):
+        with self.assertRaisesRegex(ValueError, "except: assert False"):
+            parse_check("def f():\n    assert 1 == 2\ntry:\n    f()\nexcept Exception:\n    assert False\n")
+        with self.assertRaisesRegex(ValueError, "print\\(\\) returns None"):
+            parse_check("from rich.console import Console\nc = Console()\nassert str(c.print('hi')) == 'hi'\n")
+        with self.assertRaisesRegex(ValueError, "without shadowing"):
+            parse_check("from requests.utils import get_netrc_auth as lookup\n"
+                        "def lookup(url):\n    return url\n"
+                        "assert lookup('https://example.test') is None\n")
+
+        pure_add = (
+            "--- a/src/requests/adapters.py\n"
+            "+++ b/src/requests/adapters.py\n"
+            "@@ -455,3 +455,4 @@ def send(self, request):\n"
+            "         url = self.request_url(request, proxies)\n"
+            "+        url = '/' + url.lstrip('/')\n"
+            "         return url\n"
+        )
+        self.assertEqual(original_patch_regions(pure_add), ())
+        self.assertTrue(len(original_patch_regions(pure_add, include_context=True)) >= 1)
+
+        masked = "try:\n    int('bad')\nexcept Exception:\n    assert False\n"
+        res = subprocess.run([sys.executable, "-c", executor(masked, reject_masked_exception=True)],
+                             check=False, capture_output=True, text=True)
+        self.assertNotEqual(res.returncode, 23)
+        self.assertIn("ValueError", res.stderr)
