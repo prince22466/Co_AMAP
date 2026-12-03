@@ -2,6 +2,7 @@
 import argparse
 import ast
 from concurrent.futures import ProcessPoolExecutor
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -35,15 +36,26 @@ def cases(work):
     return paths
 
 
+def panel_digest():
+    digest = hashlib.sha256((HERE / "cases.json").read_bytes())
+    for name in sorted(json.loads((HERE / "cases.json").read_text())):
+        digest.update((HERE / f"{name}.yaml").read_bytes())
+    return digest.hexdigest()
+
+
 def prepare(work):
     from smart_buildings.smart_control.utils.scenario_generator import (
         generate_scenario_from_config, load_scenario_from_parts,
     )
 
+    work.mkdir(parents=True, exist_ok=True)
+    marker = work / "transfer-panel.sha256"
+    marker.unlink(missing_ok=True)
     for building, strips in json.loads((HERE / "cases.json").read_text()).items():
         for strip in strips:
             config = load_scenario_from_parts(str(HERE / f"{building}.yaml"), strip, str(work))
             generate_scenario_from_config(config)
+    marker.write_text(panel_digest() + "\n")
 
 
 def notebook_policy(version):
@@ -141,6 +153,9 @@ def main():
     if not args.report or 33 not in args.versions or len(set(args.versions)) != len(args.versions):
         parser.error("Supply --report and unique --versions including 33")
     paths = cases(work)
+    marker = work / "transfer-panel.sha256"
+    if not marker.is_file() or marker.read_text().strip() != panel_digest():
+        parser.error("Generated cases are missing or stale. Run prepare first.")
     if any(not (path / "config.gin").is_file() for path in paths):
         parser.error("Incomplete scenario set. Run prepare first.")
     jobs = [(v, path, 42+i) for v in args.versions for i, path in enumerate(paths)]
@@ -149,7 +164,7 @@ def main():
     records = (G8 / "submissions/submission_records.md").read_text()
     public = {int(v): float(s) for v, s in re.findall(
         r"^\| submission-nb - Version (\d+) \| (\d+\.\d+)\s*\|", records, re.M)}
-    report = {"summary": summarize(rows, public), "episodes": rows}
+    report = {"panel_sha256": panel_digest(), "summary": summarize(rows, public), "episodes": rows}
     save_json(args.report, report)
 
 
