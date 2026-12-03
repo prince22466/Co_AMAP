@@ -12,7 +12,7 @@ from ..common.evaluation import mean_loss, split_scenarios
 from ..common.simulator import default_data_root, discover_scenarios, load_controller
 from ..p5.train import read_json
 from ..p6.checkpoint import G8
-from .checkpoint import load_p7
+from .checkpoint import P6, load_p7
 from .dispatch import WeatherActor
 from .evaluate import paired_report
 from .export import export
@@ -102,6 +102,15 @@ class P7Tests(unittest.TestCase):
             for key, values in original.items():
                 np.testing.assert_array_equal(mixed[key], values)
 
+    def test_incomplete_zone_checkpoint_is_rejected(self):
+        best = read_json(RUN / "best.json")
+        for key in best["zone"]:
+            with self.subTest(key=key):
+                zone = best["zone"].copy()
+                del zone[key]
+                with self.assertRaisesRegex(ValueError, "every zone policy coefficient"):
+                    load_p7({**best, "zone": zone})
+
     def test_export_matches_release(self):
         with TemporaryDirectory() as tmp:
             nb = Path(tmp) / "p7.ipynb"
@@ -157,9 +166,17 @@ class P7Tests(unittest.TestCase):
             self.assertEqual(report, paired_report(report["baseline"], report["rl"], best))
             self.assertEqual([r["scenario"] for r in report["rl"]], cases[split])
             if split != "unused_train":
+                parent = read_json(P6.parent / f"{split}_{horizon}.json")
+                self.assertEqual(parent["checkpoint"], best["p6"])
+                self.assertEqual(parent["seed"], report["seed"])
+                self.assertEqual(parent["rl"], report["baseline"])
                 self.assertTrue(report["exceeds_15_percent"])
-            for row in report["rl"]:
-                self.assertEqual(row["full_episode"], horizon == "full")
+            for row in report["baseline"] + report["rl"]:
+                full = horizon == "full"
+                self.assertEqual(row["steps"], 8641 if full else horizon)
+                self.assertEqual(row["full_episode"], full)
+                self.assertEqual(row["terminated"], full)
+                self.assertFalse(row["truncated"])
                 self.assertAlmostEqual(
                     sum(row["loss_components"].values()), row["mean_loss"], places=8
                 )
