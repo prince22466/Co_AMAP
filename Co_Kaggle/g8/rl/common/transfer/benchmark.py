@@ -43,7 +43,7 @@ def panel_digest():
     return digest.hexdigest()
 
 
-def prepare(work):
+def prepare(work, only=None):
     from smart_buildings.smart_control.utils.scenario_generator import (
         generate_scenario_from_config, load_scenario_from_parts,
     )
@@ -53,9 +53,12 @@ def prepare(work):
     marker.unlink(missing_ok=True)
     for building, strips in json.loads((HERE / "cases.json").read_text()).items():
         for strip in strips:
+            if only is not None and work / building / strip != only:
+                continue
             config = load_scenario_from_parts(str(HERE / f"{building}.yaml"), strip, str(work))
             generate_scenario_from_config(config)
-    marker.write_text(panel_digest() + "\n")
+    if only is None:
+        marker.write_text(panel_digest() + "\n")
 
 
 def notebook_policy(version):
@@ -133,11 +136,17 @@ def summarize(rows, public):
     return result
 
 
+def score_report(rows, records):
+    public = {int(v): float(s) for v, s in re.findall(
+        r"^\| submission-nb - Version (\d+) \| (\d+\.\d+)\s*\|", records, re.M)}
+    return {"panel_sha256": panel_digest(), "summary": summarize(rows, public), "episodes": rows}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["prepare", "score"])
     parser.add_argument("--work", type=Path, required=True, help="Generated scenario directory")
-    parser.add_argument("--versions", type=int, nargs="+", default=[33, 34, 35, 36])
+    parser.add_argument("--versions", type=int, nargs="+", default=[33, 34, 35, 36, 37])
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
@@ -162,10 +171,7 @@ def main():
     with ProcessPoolExecutor(args.workers) as pool:
         rows = list(pool.map(replay, jobs))
     records = (G8 / "submissions/submission_records.md").read_text()
-    public = {int(v): float(s) for v, s in re.findall(
-        r"^\| submission-nb - Version (\d+) \| (\d+\.\d+)\s*\|", records, re.M)}
-    report = {"panel_sha256": panel_digest(), "summary": summarize(rows, public), "episodes": rows}
-    save_json(args.report, report)
+    save_json(args.report, score_report(rows, records))
 
 
 if __name__ == "__main__":

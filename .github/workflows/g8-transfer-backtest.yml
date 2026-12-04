@@ -1,0 +1,57 @@
+name: G8 historical transfer backtest
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [ready_for_review]
+    paths:
+      - 'Co_Kaggle/g8/rl/common/transfer/**'
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: 1
+  OMP_NUM_THREADS: 1
+  NUMBA_NUM_THREADS: 1
+jobs:
+  replay:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.body, '[run-transfer-backtest]')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Co_Kaggle/g8
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install -r Co_Kaggle/g8/rl/p0/requirements-simulator.txt
+          python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m Co_Kaggle.g8.rl.common.transfer.backtest --case ${{ matrix.case }} --work "$RUNNER_TEMP/generated" --out shards
+      - uses: actions/upload-artifact@v4
+        with:
+          name: case-${{ matrix.case }}
+          path: shards/*.json
+  report:
+    needs: replay
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Co_Kaggle/g8
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install numpy pyyaml
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: case-*
+          merge-multiple: true
+          path: shards
+      - run: python -m Co_Kaggle.g8.rl.common.transfer.backtest --work generated --out shards --ledger Co_Kaggle/g8/submissions/submission_records.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: historical-transfer-scores
+          path: shards/historical.json
