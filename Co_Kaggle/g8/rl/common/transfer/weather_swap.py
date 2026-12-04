@@ -8,6 +8,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from ..evaluation import save_json
 from ..simulator import (
@@ -17,27 +18,48 @@ from ..simulator import (
     weighted_losses,
 )
 from .benchmark import HERE, notebook_policy
+from .noaa_weather import DATA, WINDOWS
 
 BUILDINGS = ("building_0500", "building_train_8")
 STRIPS = ("fairbanks_3", "fairbanks_8", "denver_3")
 VERSIONS = (35, 36, 37)
 
 
-def prepare_cases(work, root):
+def prepare_cases(work, root, panel="shipped"):
     from smart_buildings.smart_control.utils.scenario_generator import (
         generate_scenario_from_config,
         load_scenario_from_parts,
     )
 
+    presets = {strip: strip for strip in STRIPS} if panel == "shipped" else {}
+    for city, (_, day, group) in WINDOWS.items():
+        if group != panel:
+            continue
+        name = f"noaa_{city}"
+        preset = work / "presets" / f"{name}.yaml"
+        preset.parent.mkdir(parents=True, exist_ok=True)
+        preset.write_text(
+            yaml.safe_dump(
+                {
+                    "name": name,
+                    "weather_csv": str(DATA / f"{name}.csv"),
+                    "start_timestamp": f"{day} 06:00",
+                    "convection_coefficient": 19.1,
+                }
+            )
+        )
+        presets[name] = str(preset)
+
     for building in BUILDINGS:
         source = (
             HERE if building == "building_0500" else root / "smart_buildings/buildings"
         )
-        for strip in STRIPS:
+        for preset_path in presets.values():
             config = load_scenario_from_parts(
-                str(source / f"{building}.yaml"), strip, str(work)
+                str(source / f"{building}.yaml"), preset_path, str(work)
             )
             generate_scenario_from_config(config)
+    return list(presets)
 
 
 def measure(job):
@@ -142,15 +164,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument(
+        "--panel", choices=("shipped", "noaa", "noaa-stress"), default="shipped"
+    )
+    parser.add_argument("--versions", type=int, nargs="+")
     args = parser.parse_args()
+    versions = args.versions or (VERSIONS if args.panel == "shipped" else (36, 37))
+    if len(set(versions)) != len(versions):
+        parser.error("Choose unique notebook versions")
     work = args.work.resolve()
     root = default_data_root()
     if work.is_relative_to(root):
         parser.error("Choose an external work directory")
     sys.path.insert(0, str(root))
     with simulator_working_directory(root):
-        prepare_cases(work, root)
-    jobs = [(work, b, s, v) for s in STRIPS for v in VERSIONS for b in BUILDINGS]
+        strips = prepare_cases(work, root, args.panel)
+    jobs = [(work, b, s, v) for s in strips for v in versions for b in BUILDINGS]
     with ProcessPoolExecutor(args.workers) as pool:
         rows = []
         for future in as_completed([pool.submit(measure, job) for job in jobs]):
@@ -163,7 +192,12 @@ def main():
                 row["building"], row["weather"], row["version"], row["loss"], flush=True
             )
     rows.sort(key=lambda row: (row["building"], row["weather"], row["version"]))
-    save_json(work / "weather_swap_results.json", rows)
+    filename = (
+        "weather_swap_results.json"
+        if args.panel == "shipped"
+        else f"{args.panel}_results.json"
+    )
+    save_json(work / filename, rows)
 
 
 if __name__ == "__main__":
