@@ -22,3 +22,24 @@ The report gives separate existing, new and combined means. The combined panel w
 The opt-in GitHub Actions backtest runs V33–V37 on one case per job and collects 22 validated case files in the historical-transfer-scores artifact. Trigger it manually or include `[run-transfer-backtest]` in a benchmark PR description before marking the draft ready for review. Failed jobs can be retried individually.
 
 For the calibrated estimate, use `python -m Co_Kaggle.g8.rl.common.transfer.calibrate transfer.json calibration.json` with V33 through V37 included in the score command. This keeps the V33 intercept and fits the V34–V36 changes. Each case can receive between one quarter and twice its equal weight. A quadratic penalty pulls weights toward the equal mix, with a scale of 0.001 public loss. Compare V37 against its public score as the first version excluded from weight fitting. Its public result was already known when this procedure was specified.
+
+## Measured scores
+
+All 110 notebook/scenario pairs reached simulator termination in the [historical run](https://github.com/prince22466/Co_AMAP/actions/runs/47289285916). Lower loss is better. Positive percentages indicate improvement.
+
+| Submission | Kaggle public | Existing, V33 anchored | Combined, raw | Combined, V33 anchored | Calibrated |
+|---|---:|---:|---:|---:|---:|
+| V33 | 0.03719 | 0.03719 | 0.02607 | 0.03719 | 0.03719 |
+| V34 | 0.03735 | 0.03635 | 0.02519 | 0.03630 | 0.03617 |
+| V35 | 0.02945 | 0.03361 | 0.02122 | 0.03233 | 0.03052 |
+| V36 | 0.02934 | 0.02906 | 0.01836 | 0.02948 | 0.02887 |
+| V37 | 0.02268 | 0.02231 | 0.01231 | 0.02342 | 0.02347 |
+
+| Change | Kaggle | Combined, raw | Calibrated |
+|---|---:|---:|---:|
+| V33 → V34 | -0.43% | +3.40% | +2.73% |
+| V34 → V35 | +21.15% | +15.77% | +15.64% |
+| V35 → V36 | +0.37% | +13.44% | +5.40% |
+| V36 → V37 | +22.70% | +32.98% | +18.71% |
+
+Across V34–V37, the V33-anchored mean absolute error fell from 0.00145 on the original ten cases to 0.00120 on all 22. Calibration reduced it to 0.00088, including three versions used to fit weights. On V37 alone the original panel was closer. The expanded panel still missed V34's slight regression and overstated the gain on V36. Use the paired transitions as well as the score levels when judging a candidate.

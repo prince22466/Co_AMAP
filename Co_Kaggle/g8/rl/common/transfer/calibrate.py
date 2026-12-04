@@ -1,4 +1,5 @@
 """Fit bounded scenario weights on V33–V36 and evaluate later frozen submissions."""
+
 import argparse
 import json
 from pathlib import Path
@@ -32,21 +33,36 @@ def calibrate(report):
         shift = w - uniform
         return residual @ residual + count * (shift @ shift)
 
-    fit = minimize(objective, uniform,
-                   jac=lambda w: 2 * (x.T @ (x @ w - y) + count * (w - uniform)),
-                   method="SLSQP", bounds=[(0.25/count, 2/count)] * count,
-                   constraints=[{"type": "eq", "fun": lambda w: w.sum() - 1,
-                                 "jac": lambda w: np.ones_like(w)}],
-                   options={"ftol": 1e-12, "maxiter": 500})
+    fit = minimize(
+        objective,
+        uniform,
+        jac=lambda w: 2 * (x.T @ (x @ w - y) + count * (w - uniform)),
+        method="SLSQP",
+        bounds=[(0.25 / count, 2 / count)] * count,
+        constraints=[
+            {
+                "type": "eq",
+                "fun": lambda w: w.sum() - 1,
+                "jac": lambda w: np.ones_like(w),
+            }
+        ],
+        options={"ftol": 1e-12, "maxiter": 500},
+    )
     if not fit.success:
         raise RuntimeError(fit.message)
     estimates = {v: float(public[33] + change(v) @ fit.x) for v in sorted(public)}
-    return {"panel_sha256": report["panel_sha256"], "anchor": 33,
-            "fit_versions": training, "weights": dict(zip(scenarios, fit.x.tolist())),
-            "effective_case_count": float(1 / (fit.x @ fit.x)),
-            "estimates": estimates, "errors": {
-                v: score-public[v] if public[v] is not None else None
-                for v, score in estimates.items()}}
+    return {
+        "panel_sha256": report["panel_sha256"],
+        "anchor": 33,
+        "fit_versions": training,
+        "weights": dict(zip(scenarios, fit.x.tolist())),
+        "effective_case_count": float(1 / (fit.x @ fit.x)),
+        "estimates": estimates,
+        "errors": {
+            v: score - public[v] if public[v] is not None else None
+            for v, score in estimates.items()
+        },
+    }
 
 
 if __name__ == "__main__":

@@ -1,13 +1,20 @@
 """Run a single historical case shard or assemble its verified full-panel report."""
+
 import argparse
-from concurrent.futures import ProcessPoolExecutor
 import json
-from pathlib import Path
 import sys
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 from .benchmark import (
-    cases, default_data_root, panel_digest, prepare, replay, save_json,
-    score_report, simulator_working_directory,
+    cases,
+    default_data_root,
+    panel_digest,
+    prepare,
+    replay,
+    save_json,
+    score_report,
+    simulator_working_directory,
 )
 
 VERSIONS = (33, 34, 35, 36, 37)
@@ -36,8 +43,10 @@ def main():
         jobs = [(v, case, 42 + args.case) for v in VERSIONS]
         with ProcessPoolExecutor(args.workers) as pool:
             rows = list(pool.map(replay, jobs))
-        save_json(args.out / f"case-{args.case}.json",
-                  {"panel_sha256": panel_digest(), "episodes": rows})
+        save_json(
+            args.out / f"case-{args.case}.json",
+            {"panel_sha256": panel_digest(), "episodes": rows},
+        )
         return
     if not args.ledger:
         parser.error("Supply --ledger when assembling shards")
@@ -46,10 +55,16 @@ def main():
         shard = json.loads((args.out / f"case-{i}.json").read_text())
         expected = "/".join(path.parts[-2:])
         actual = shard["episodes"]
-        if (shard["panel_sha256"] != panel_digest()
-                or sorted(r["version"] for r in actual) != list(VERSIONS)
-                or any(r["scenario"] != expected or r["seed"] != 42+i
-                       or r["steps"] not in (8640, 8641) for r in actual)):
+        if (
+            shard["panel_sha256"] != panel_digest()
+            or sorted(r["version"] for r in actual) != list(VERSIONS)
+            or any(
+                r["scenario"] != expected
+                or r["seed"] != 42 + i
+                or r["steps"] not in (8640, 8641)
+                for r in actual
+            )
+        ):
             raise ValueError(f"Invalid shard for {expected}")
         rows.extend(actual)
     save_json(args.out / "historical.json", score_report(rows, args.ledger.read_text()))
