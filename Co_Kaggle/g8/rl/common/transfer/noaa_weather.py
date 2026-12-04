@@ -17,6 +17,34 @@ WINDOWS = {
 }
 
 
+STATION_TIMEZONES = {
+    "alamosa": "America/Denver",
+    "san_francisco": "America/Los_Angeles",
+    "kalispell": "America/Denver",
+    "barrow": "America/Anchorage",
+    "phoenix": "America/Phoenix",
+}
+
+
+def simulator_weather(city, day, destination):
+    """Align the source UTC observations to the simulator's naive occupancy clock."""
+    data = pd.read_csv(DATA / f"noaa_{city}.csv")
+    utc = pd.DatetimeIndex(pd.to_datetime(data.Time, utc=True))
+    local = utc.tz_convert(STATION_TIMEZONES[city]).tz_localize(None)
+    if not ((local[1:] - local[:-1]) == pd.Timedelta(hours=1)).all():
+        raise ValueError(f"{city}: simulator requires continuous hourly wall time")
+    start = utc.get_loc(pd.Timestamp(f"{day} 06:00", tz="UTC"))
+    data["Time"] = local.strftime("%Y-%m-%d %H:%M")
+    data.to_csv(destination, index=False)
+    return local[start].strftime("%Y-%m-%d %H:%M")
+
+
+def fill_short_gaps(series, limit):
+    missing = series.isna()
+    lengths = missing.groupby(missing.ne(missing.shift()).cumsum()).transform("sum")
+    return series.interpolate(limit_area="inside").mask(missing & (lengths > limit))
+
+
 def convert(source, station, day):
     frame = pd.read_csv(source, usecols=["STATION", "DATE", "TMP", "DEW"], dtype=str)
     if not frame.STATION.eq(station).all():
@@ -32,8 +60,8 @@ def convert(source, station, day):
     hourly = hourly.resample("h").median()
     start = pd.Timestamp(f"{day} 06:00", tz="UTC")
     times = pd.date_range(start - pd.Timedelta(days=1), periods=769, freq="h")
-    hourly["TMP"] = hourly.TMP.interpolate(limit=2, limit_area="inside")
-    hourly["DEW"] = hourly.DEW.interpolate(limit=12, limit_area="inside")
+    hourly["TMP"] = fill_short_gaps(hourly.TMP, 2)
+    hourly["DEW"] = fill_short_gaps(hourly.DEW, 12)
     hourly = hourly.reindex(times)
     if hourly.isna().any().any():
         raise ValueError(f"Incomplete weather for {station} starting {start}")

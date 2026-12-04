@@ -18,7 +18,7 @@ from ..simulator import (
     weighted_losses,
 )
 from .benchmark import HERE, notebook_policy
-from .noaa_weather import DATA, WINDOWS
+from .noaa_weather import WINDOWS, simulator_weather
 
 BUILDINGS = ("building_0500", "building_train_8")
 STRIPS = ("fairbanks_3", "fairbanks_8", "denver_3")
@@ -38,12 +38,14 @@ def prepare_cases(work, root, panel="shipped"):
         name = f"noaa_{city}"
         preset = work / "presets" / f"{name}.yaml"
         preset.parent.mkdir(parents=True, exist_ok=True)
+        csv_path = preset.with_suffix(".csv")
+        start = simulator_weather(city, day, csv_path)
         preset.write_text(
             yaml.safe_dump(
                 {
                     "name": name,
-                    "weather_csv": str(DATA / f"{name}.csv"),
-                    "start_timestamp": f"{day} 06:00",
+                    "weather_csv": str(csv_path),
+                    "start_timestamp": start,
                     "convection_coefficient": 19.1,
                 }
             )

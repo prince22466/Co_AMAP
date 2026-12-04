@@ -68,3 +68,5 @@ The converter takes the hourly median of quality-filtered NOAA air temperature a
 ```bash
 python -m Co_Kaggle.g8.rl.common.transfer.noaa_weather --source-dir /path/to/station-files
 ```
+
+NOAA source timestamps and the window boundaries above are UTC. During preparation, the evaluator writes a simulator CSV and episode start on the station's local clock so the building's occupied hours line up with the local weather cycle. For example, the Phoenix episode begins at 23:00 on July 8 local time (06:00 UTC on July 9). All five buffered windows have a constant UTC offset. Preparation rejects a window that crosses a clock change, since the simulator reads naive timestamps.

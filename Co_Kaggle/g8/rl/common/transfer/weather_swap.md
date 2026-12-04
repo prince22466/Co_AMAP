@@ -46,3 +46,5 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1 python -m Co_Kaggle
 Across these three weather strips the V35-to-V36 ranking followed the building: V36 lost on building 0500 and won on building 8 in every pair. On building 0500 comfort loss rose on all three strips. For V36-to-V37 both buildings gained much more on the Fairbanks windows than on Denver. On the colder Fairbanks window, comfort contributed roughly three quarters of the gain on each building. This comparison varies complete recorded windows, including their dates; it does not isolate a causal temperature threshold or identify the hidden Kaggle distribution.
 
 All six policy/case overlaps with the historical backtest reproduced their archived losses exactly. Every new row ended after 8,641 transitions, and episode-level comfort, energy and carbon contributions summed to the total loss within 1e-8.
+
+The exposure table uses the outdoor temperature applied at the beginning of each five-minute dynamics step and the occupancy in the reward computed after that step. The two samples are offset by five minutes at occupancy or temperature transitions.
