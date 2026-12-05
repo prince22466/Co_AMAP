@@ -492,8 +492,22 @@ def restage_scored(source_directory, directory, next_stage, next_run):
     if digest(metadata) != receipt["kernel_metadata_sha256"] or json.loads(metadata)["id"] != KERNEL:
         raise ValueError("The launch metadata differs from the scored run")
     stage_name, run_name = receipt["stage"], receipt["run_name"]
-    contents = revise_scored_notebook(original, stage_name, run_name, next_stage, next_run)
-    fingerprint = scored_notebook_fingerprint(original, stage_name, run_name)
+    if stage_name == "quick20":
+        snapshots = receipt["quick20_snapshots"]
+        fingerprint = scored_notebook_fingerprint(original, stage_name, run_name, quick20_snapshots=snapshots)
+        if fingerprint != receipt["scored_notebook_fingerprint"]:
+            raise ValueError("The scored QUICK_20 harness differs from the staging receipt")
+        # QUICK_20 is derived from QUICK_30 using only these selector changes.
+        fields = quick20_selector_fields(next_run, run_name, snapshots)
+        contents = revise_notebook_lines(original, {new: old for old, new in fields.items()})
+        if next_stage != "quick30":
+            contents = revise_scored_notebook(contents, "quick30", next_run, next_stage, next_run)
+        receipt.pop("quick20_snapshots")
+        receipt.pop("paired_reference_kaggle_version", None)
+        receipt["pilot_snapshots"] = {}
+    else:
+        contents = revise_scored_notebook(original, stage_name, run_name, next_stage, next_run)
+        fingerprint = scored_notebook_fingerprint(original, stage_name, run_name)
     if scored_notebook_fingerprint(contents, next_stage, next_run) != fingerprint:
         raise ValueError("The scored harness changed beyond the run settings")
     directory.mkdir(parents=True, exist_ok=True)

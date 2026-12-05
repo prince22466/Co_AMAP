@@ -58,7 +58,7 @@ env = dict(os.environ, UV_INDEX_STRATEGY="unsafe-best-match", UV_HTTP_TIMEOUT="1
 cmd = [uv, "pip", "install", "--python", str(venv / "bin/python"), "--find-links", str(wheels),
        "--extra-index-url", "https://download.pytorch.org/whl/cu128",
        "torch==2.10.0+cu128", "torchaudio==2.10.0+cu128", "torchvision==0.25.0+cu128",
-       "ipython", "pandas", "pytest", *required]
+       "ipython", "pandas", "pytest", *required, *globals().get("runtime_pins", ())]
 with (root / "env_setup.log").open("w") as log:
     proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)
 print("Evaluator environment setup PID", proc.pid, flush=True)

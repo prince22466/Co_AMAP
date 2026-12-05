@@ -1,0 +1,65 @@
+diff --git a/rich/segment.py b/rich/segment.py
+index 5986aac7..2e1bbbf2 100644
+--- a/rich/segment.py
++++ b/rich/segment.py
+@@ -128,33 +128,36 @@ class Segment(NamedTuple):
+             return segment, _Segment("", style, control)
+ 
+         cell_size = get_character_cell_size
+-
+-        pos = int((cut / cell_length) * (len(text))) - 1
+-        if pos < 0:
+-            pos = 0
+-
+-        before = text[:pos]
+-        cell_pos = cell_len(before)
+-        if cell_pos == cut:
+-            return (
+-                _Segment(before, style, control),
+-                _Segment(text[pos:], style, control),
+-            )
++        pos = 0
++        cell_pos = 0
+         while pos < len(text):
+             char = text[pos]
++            char_size = cell_size(char)
++            
++            if cell_pos + char_size >= cut:
++                # Cut is within this character
++                if char_size == 1:
++                    # Clean split after this character
++                    return (
++                        _Segment(text[:pos+1], style, control),
++                        _Segment(text[pos+1:], style, control),
++                    )
++                else:
++                    # Split multi-cell character into two spaces
++                    return (
++                        _Segment(text[:pos] + " ", style, control),
++                        _Segment(" " + text[pos+1:], style, control),
++                    )
++            
++            # Character fits entirely in the first segment
++            cell_pos += char_size
+             pos += 1
+-            cell_pos += cell_size(char)
+-            before = text[:pos]
+-            if cell_pos == cut:
+-                return (
+-                    _Segment(before, style, control),
+-                    _Segment(text[pos:], style, control),
+-                )
+-            if cell_pos > cut:
+-                return (
+-                    _Segment(before[: pos - 1] + " ", style, control),
+-                    _Segment(" " + text[pos:], style, control),
+-                )
++        
++        # If we reach here, cut is beyond the segment length
++        return (
++            _Segment(text, style, control),
++            _Segment("", style, control),
++        )
+ 
+         raise AssertionError("Will never reach here")
+ 
