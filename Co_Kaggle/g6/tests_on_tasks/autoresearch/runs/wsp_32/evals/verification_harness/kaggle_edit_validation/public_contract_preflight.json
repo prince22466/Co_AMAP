@@ -1,0 +1,78 @@
+{
+  "scope": "Bounded development checks derived from the public issue statements",
+  "fixture_sha256": "4c27cfc9c15c098875301e8655f7278b1d000eb9f0cd29fb62c9452678dddafb",
+  "task_index_sha256": "e4b3fd60f69dbc2b9213e54eeb9636db78aefe92c1d06269d73d9f5f8f3c8ad6",
+  "archived_kaggle_summary_sha256": "4d6722be910e471df95b94617aadec910f9e044c807b004423320f615e908223",
+  "cases": {
+    "fastapi_14794": {
+      "probe_source": "import pytest\nfrom typing import Annotated\nfrom fastapi import Depends, FastAPI, Response\nfrom fastapi.testclient import TestClient\n\ndef override():\n    return Response('dependency value', status_code=207)\n\n@pytest.mark.parametrize('mode', ('annotated', 'default', 'direct'))\ndef test_response_injection(mode):\n    app = FastAPI()\n    if mode == 'annotated':\n        def endpoint(response: Annotated[Response, Depends(override)]):\n            return response\n    elif mode == 'default':\n        def endpoint(response: Response = Depends(override)):\n            return response\n    else:\n        def endpoint(response: Response):\n            response.status_code = 203\n            return 'framework value'\n    app.get('/probe')(endpoint)\n    result = TestClient(app).get('/probe')\n    expected = (203, '\"framework value\"') if mode == 'direct' else (207, 'dependency value')\n    assert (result.status_code, result.text) == expected\n",
+      "results": {
+        "base": {
+          "exit_code": 1,
+          "gate_verdict": "failed",
+          "summary": "2 failed, 1 passed in 0.99s",
+          "failures": [
+            "FAILED tests/test_wsp_public_contract.py::test_response_injection[annotated]",
+            "FAILED tests/test_wsp_public_contract.py::test_response_injection[default] - ..."
+          ]
+        },
+        "verification": {
+          "exit_code": 1,
+          "gate_verdict": "failed",
+          "summary": "2 failed, 1 passed in 0.96s",
+          "failures": [
+            "FAILED tests/test_wsp_public_contract.py::test_response_injection[annotated]",
+            "FAILED tests/test_wsp_public_contract.py::test_response_injection[default] - ..."
+          ]
+        },
+        "grounded": {
+          "exit_code": 1,
+          "gate_verdict": "failed",
+          "summary": "2 failed, 1 passed in 1.37s",
+          "failures": [
+            "FAILED tests/test_wsp_public_contract.py::test_response_injection[annotated]",
+            "FAILED tests/test_wsp_public_contract.py::test_response_injection[default] - ..."
+          ]
+        },
+        "reference": {
+          "exit_code": 0,
+          "gate_verdict": "passed",
+          "summary": "3 passed in 1.00s",
+          "failures": []
+        }
+      }
+    },
+    "requests_6589": {
+      "probe_source": "import pytest\nfrom requests import Request\nfrom requests.utils import super_len\n\n@pytest.mark.parametrize('body', ['ascii', 'caf\\u00e9', '\\u03bb\\U0001f642', b'\\x00\\xff'])\ndef test_body_size(body):\n    expected = len(body.encode('utf-8') if isinstance(body, str) else body)\n    prepared = Request('POST', 'http://example.invalid/probe', data=body).prepare()\n    assert super_len(body) == expected\n    assert int(prepared.headers['Content-Length']) == expected\n",
+      "results": {
+        "base": {
+          "exit_code": 1,
+          "gate_verdict": "failed",
+          "summary": "2 failed, 2 passed in 0.29s",
+          "failures": [
+            "FAILED tests/test_wsp_public_contract.py::test_body_size[caf\\xe9] - Assertion...",
+            "FAILED tests/test_wsp_public_contract.py::test_body_size[\\u03bb\\U0001f642] - ..."
+          ]
+        },
+        "verification": {
+          "exit_code": 0,
+          "gate_verdict": "passed",
+          "summary": "4 passed in 0.03s",
+          "failures": []
+        },
+        "grounded": {
+          "exit_code": 0,
+          "gate_verdict": "passed",
+          "summary": "4 passed in 0.04s",
+          "failures": []
+        },
+        "reference": {
+          "exit_code": 0,
+          "gate_verdict": "passed",
+          "summary": "4 passed in 0.07s",
+          "failures": []
+        }
+      }
+    }
+  }
+}

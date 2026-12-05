@@ -1,0 +1,30 @@
+{
+  "task_index_sha256": "e4b3fd60f69dbc2b9213e54eeb9636db78aefe92c1d06269d73d9f5f8f3c8ad6",
+  "scope": "Local development checks derived from the public issue; independent graders remain separate",
+  "cases": {
+    "requests_7433": {
+      "snapshot": [
+        "psf/requests",
+        "0b401c76b6e80a4eecf3c690085b2553f6e261ca"
+      ],
+      "source_archive_sha256": "09700c230ceb032fe270efae413044b96ef67233d3bb958ffc695618514f448b",
+      "probe_source": "from io import BytesIO\nfrom requests import Request\n\ndef test_proxy_body_is_a_stream():\n    class Proxy:\n        def __init__(self, data):\n            self.file = BytesIO(data)\n        def __getattr__(self, name):\n            return getattr(self.file, name)\n    stream = Proxy(b'stream body')\n    prepared = Request('POST', 'http://example.invalid/', data=stream).prepare()\n    assert prepared.body is stream\n    assert prepared.headers['Content-Length'] == '11'\n\ndef test_pair_list_remains_form_encoded():\n    prepared = Request('POST', 'http://example.invalid/', data=[('key', 'two words')]).prepare()\n    assert prepared.body == 'key=two+words'\n    assert prepared.headers['Content-Type'] == 'application/x-www-form-urlencoded'\n",
+      "outcomes": {
+        "base": "1 failed, 1 passed in 0.15s",
+        "reference": "2 passed in 0.03s"
+      }
+    },
+    "rich_3130": {
+      "snapshot": [
+        "Textualize/rich",
+        "720800e6930d85ad027b1e9bd0cbb96b5e994ce3"
+      ],
+      "source_archive_sha256": "642284ac32b213c72fc3e9351a4ecbe668d5d2982cc264ad79a861137926fc54",
+      "probe_source": "from io import StringIO\nfrom rich.console import Console\nfrom rich.markdown import Markdown\n\ndef segments(markdown):\n    console = Console(file=StringIO(), width=78, force_terminal=True)\n    return list(console.render(Markdown(markdown)))\n\ndef test_styled_cell_preserves_every_chunk():\n    result = segments('| heading |\\n|---|\\n| lead **strong** center [linked](https://example.invalid) tail |')\n    plain = ''.join(seg.text for seg in result)\n    assert 'lead strong center linked tail' in plain\n    assert any('strong' in seg.text and seg.style and seg.style.bold for seg in result)\n    assert any('linked' in seg.text and seg.style and seg.style.link == 'https://example.invalid' for seg in result)\n\ndef test_plain_cell_remains_visible():\n    assert 'plain cell' in ''.join(seg.text for seg in segments('| heading |\\n|---|\\n| plain cell |'))\n",
+      "outcomes": {
+        "base": "1 failed, 1 passed in 0.61s",
+        "reference": "2 passed in 0.40s"
+      }
+    }
+  }
+}
