@@ -1,12 +1,25 @@
-Dataset Description(https://www.kaggle.com/competitions/squares-in-squares/data)
-Files
-sample_submission.csv - a sample submission file in the correct format
-Submit a single CSV file with one row per placed unit square:
+# Submission data
 
-Column	Description
-id	Row identifier (0 … number of rows − 1)
-n	Which puzzle (1–1,000) this square belongs to
-square_id	Index of this unit square within the puzzle (0 to n-1)
-x	x-coordinate of the square's center
-y	y-coordinate of the square's center
-angle	Rotation angle in radians
+Source: [Kaggle data page](https://www.kaggle.com/competitions/squares-in-squares/data).
+
+Submit a single CSV with one row per placed unit square.
+
+| Column | Meaning |
+|---|---|
+| id | Unique integer row identifier |
+| n | Puzzle size, 1 through 1000 |
+| square_id | Square index, 0 through n-1 |
+| x | Center x-coordinate |
+| y | Center y-coordinate |
+| angle | Rotation in radians |
+
+Use plain decimal literals (scientific notation allowed), not symbolic expressions. A complete submission has 500,500 data rows. Partial submissions may omit entire puzzles; for each included puzzle, provide all n squares.
+
+```csv
+id,n,square_id,x,y,angle
+0,1,0,0.5,0.5,0
+1,2,0,0.5,0.5,0
+2,2,1,1.5,0.5,0
+```
+
+Preserve decimal precision during serialization. [sample_submission.csv](sample_submission.csv) is the existing repository baseline; its full checksum has not been compared against Kaggle.
