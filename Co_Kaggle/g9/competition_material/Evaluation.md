@@ -1,21 +1,27 @@
-Evaluation
-Scoring Formula
-Lower is better. For each puzzle 
-, your score is the excess of your achieved container side length 
- over the area-based lower bound:
+# Evaluation
 
-score(n) = L / √n − 1
-The leaderboard is the sum of all puzzles. See the competition metric notebook for details.
+Sources: [Kaggle overview](https://www.kaggle.com/competitions/squares-in-squares/overview) and [official metric notebook](https://www.kaggle.com/code/metric/squares-in-squares).
 
-Submission File
-The submission file requires a unique integer id column. Partial submissions are allowed. You don't need to submit solutions for all 1,000 puzzles; a missing puzzle scores 
-, the same as the trivial grid packing for that n.
+## Objective
 
-Coordinates must be plain decimal literals, optionally in scientific notation. A puzzle whose coordinates do not parse is charged the grid ceiling. The container side length L is not submitted; it is computed from your squares.
+For puzzle n, let L be the side length of the tightest axis-aligned container.
 
-id,n,square_id,x,y,angle
-0,1,0,0.5,0.5,0
-1,2,0,0.5,0.5,0
-2,2,1,1.5,0.5,0
-3,3,0,0.5,0.5,0
-etc.
+```text
+score(n) = L / sqrt(n) - 1
+total = sum(score(n) for n = 1..1000)
+fallback(n) = ceil(sqrt(n)) / sqrt(n) - 1
+```
+
+Lower is better. Missing puzzles and puzzles with unparseable coordinates receive the grid fallback. Other rejection and clipping behavior must be checked against the current official metric.
+
+## Geometry
+
+For a square with center (x,y) and angle a, the axis-aligned half-extent on both axes is h = (abs(cos(a)) + abs(sin(a))) / 2.
+
+Compute extrema across all squares using x +/- h and y +/- h. Then L = max(x_max - x_min, y_max - y_min). Do not compute L from centers alone. The evaluator computes L; it is not a submission column.
+
+## Numerical validity
+
+Non-overlap is mandatory. A float64 separating-axis test is useful for search but is not a substitute for official certification. Near-contact configurations can be rejected due to decimal serialization and rigorous numerical checks. Re-read the emitted CSV, use sufficient precision, and certify with the official metric before accepting improvements.
+
+The precise tolerance, precision escalation, schema validation and invalid-puzzle behavior are version-dependent. Do not hard-code unofficial assumptions. See [source_manifest.md](source_manifest.md).
