@@ -1,4 +1,4 @@
-1st submission on Oct . game ends on .
+1st submission on Oct . game ends on Dec 3rd 2026.
 
 
 constraints: 
