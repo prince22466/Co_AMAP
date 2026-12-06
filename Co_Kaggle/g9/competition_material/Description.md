@@ -1,29 +1,21 @@
-Squares in Squares
-Find the smallest enclosing square for N unit squares
+# Squares in Squares
 
-Overview(https://www.kaggle.com/competitions/squares-in-squares/overview)
-In this competition, you'll pack n non-overlapping unit squares (squares with a side length of 1) into the smallest possible axis-aligned square container across 1,000 puzzles. Most optimal configurations in combinatorial geometry are still unknown, so your algorithms can beat decades of human intuition and improve the state of the art.
+Source: [Kaggle overview](https://www.kaggle.com/competitions/squares-in-squares/overview).
 
-Description
-Welcome to a classic open problem in combinatorial geometry. For most values of n, the optimal way to pack n unit squares into a larger square is still completely unknown. Current best-known solutions come from decades of work by mathematicians, computer scientists, and puzzle enthusiasts. Only a handful of the 1,000 puzzles have proven optimal solutions, while the rest have best-known upper bounds that are genuinely open for improvement.
+## Objective
 
-For each puzzle n from 1 to 1,000, you'll output continuous (x, y) center coordinates and a rotation angle (in radians) for all n unit squares. Partial submissions are allowed, so you don't need to submit solutions for all 1,000 puzzles at once. Every valid puzzle packing has two objectives.
+For each integer n from 1 through 1,000, pack n unit squares into the smallest axis-aligned enclosing square. Each unit square can be translated and rotated freely. Interiors must not overlap. Minimize the sum of normalized container lengths above the area lower bound (see [Evaluation.md](Evaluation.md)). Partial submissions are allowed.
 
-No two squares overlap. The interior intersection of any two unit squares must be exactly zero.
-Minimize the bounding container length L. The axis-aligned container square should be as tight as mathematically possible around all n unit squares.
-You can use simulated annealing or gradient descent, evolutionary algorithms, or novel reinforcement learning techniques to test decades of human intuition. Every tighter container you find pushes the boundaries of what's mathematically known and advances the state of the art.
+## Timeline
 
-Timeline
-This competition will run for 9 months. There will be 2 milestone cut-offs three months apart where the highest submission on the leaderboard wins a prize. See the prizes section for details.
+| Event | Date |
+|---|---|
+| Start | 2026-10-21 |
+| First milestone | 2027-01-17 |
+| Second milestone | 2027-04-18 |
+| Entry and team merger deadline | 2027-07-11 |
+| Final submission | 2027-07-18 |
 
-October 21, 2026 - Start Date.
+Deadlines are 23:59 UTC unless otherwise specified. Organizers may revise the timeline.
 
-January 17, 2027 - 3 Month Milestone Cut-off Date
-
-April 18, 2027 - 6 Month Milestone Cut-off Date
-
-July 11, 2027 - Entry Deadline. You must accept the competition rules before this date in order to compete.
-
-July 11, 2027 - Team Merger Deadline. This is the last day participants may join or merge teams.
-
-July 18, 2027 - Final Submission Deadline.
+See [Data.md](Data.md), [Rules.md](Rules.md) and [source_manifest.md](source_manifest.md).
