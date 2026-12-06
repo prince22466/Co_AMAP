@@ -18,4 +18,4 @@ For each integer n from 1 through 1,000, pack n unit squares into the smallest a
 
 Deadlines are 23:59 UTC unless otherwise specified. Organizers may revise the timeline.
 
-See [Data.md](Data.md), [Rules.md](Rules.md) and [source_manifest.md](source_manifest.md).
+See [Data.md](Data.md), [source_manifest.md](source_manifest.md) and the [official Kaggle rules](https://www.kaggle.com/competitions/squares-in-squares/rules).
