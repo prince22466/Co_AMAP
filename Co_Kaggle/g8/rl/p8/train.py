@@ -81,6 +81,18 @@ def variants(actor):
             for name, kw, cold, warm in edits]
 
 
+def distinct_candidates(candidates):
+    """Keep first name for identical actions; don't spend finalist slots twice."""
+    seen = set()
+    result = []
+    for name, actor in candidates:
+        key = (actor.settings, actor.cold_enabled, actor.warm_enabled)
+        if key not in seen:
+            seen.add(key)
+            result.append((name, actor))
+    return result
+
+
 def payload(template, actor, status):
     return {**template, "status": status, "settings": asdict(actor.settings),
             "cold_enabled": actor.cold_enabled, "warm_enabled": actor.warm_enabled}
@@ -91,6 +103,11 @@ def run_screen(pool, root, candidates, cases, seeds, steps, out, template):
     for name, actor in candidates:
         tasks = [(root, case, steps, seeds[case], actor) for case in cases]
         rows = list(pool.map(rollout, tasks))
+        if [r["scenario"] for r in rows] != list(cases) or any(
+            r["steps"] != steps or r["terminated"] or r["truncated"] or r["full_episode"]
+            for r in rows
+        ):
+            raise ValueError(f"Incomplete or unpaired training screen: {name}")
         history.append({"name": name, "mean_loss": mean_loss(rows),
                         "checkpoint": payload(template, actor, "screened_candidate"),
                         "rows": rows})
@@ -129,6 +146,7 @@ def main():
         if not requested <= {name for name, _ in candidates}:
             parser.error("Unknown candidate name")
         candidates = [(name, actor) for name, actor in candidates if name in requested]
+    candidates = distinct_candidates(candidates)
     with output_writer(args.out / "best.json"):
         if (args.out / "best.json").exists():
             parser.error("Choose a new training directory")

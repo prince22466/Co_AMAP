@@ -5,21 +5,22 @@ import json
 from pathlib import Path
 
 from ..common.simulator import load_controller
-from .checkpoint import BEST, load_candidate
+from .checkpoint import BEST, load_saved_candidate
 from .model import LoadActor, Settings
 
 
 def export(checkpoint, output):
-    actor = load_candidate(checkpoint)
     saved = json.loads(Path(checkpoint).read_text(encoding="utf-8"))
+    actor = load_saved_candidate(saved)
     # Reuse the released P7 exporter to verify all parent dependencies and
     # embed precisely the P7 checkpoint referenced by P8.
     from ..p7.export import export as export_p7
-    from ..p7.checkpoint import G8
     from tempfile import TemporaryDirectory
     with TemporaryDirectory() as tmp:
         parent = Path(tmp) / "p7.ipynb"
-        export_p7(Path(G8) / "rl/p7/results/best.json", parent)
+        parent_checkpoint = Path(tmp) / "p7.json"
+        parent_checkpoint.write_text(json.dumps(saved["p7"]), encoding="utf-8")
+        export_p7(parent_checkpoint, parent)
         nb = json.loads(parent.read_text(encoding="utf-8"))
     cell, = [c for c in nb["cells"] if "class TransferPolicy(" in "".join(c["source"])]
     source = "".join(cell["source"]).replace("class TransferPolicy(", "class P7Policy(", 1)

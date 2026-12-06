@@ -4,13 +4,15 @@ from dataclasses import replace
 import json
 import math
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 from .checkpoint import BEST, load_candidate
-from .evaluate import REFERENCE, report, verify_reference
+from .evaluate import REFERENCE, fingerprint_files, report, run, validate_rows, verify_reference
 from .model import LoadActor, Settings
 
 
@@ -99,3 +101,166 @@ class P8Tests(unittest.TestCase):
         rows[0]["steps"] = 8640
         with self.assertRaises(ValueError):
             report(ref, rows, "test")
+
+
+    def test_reference_cannot_be_rescaled_or_replaced(self):
+        ref = json.loads(REFERENCE.read_text(encoding="utf-8"))
+        # An internally consistent but inflated P7 baseline must not relax
+        # the fixed 30% target.
+        bad = copy.deepcopy(ref)
+        for row in bad["models"]["p7"]["scenarios"]:
+            row["mean_loss"] *= 2
+            row["loss_components"] = {k: 2 * v for k, v in row["loss_components"].items()}
+        bad["models"]["p7"]["summary"]["mean_loss"] *= 2
+        with self.assertRaisesRegex(ValueError, "pinned enhanced P7"):
+            verify_reference(bad)
+        # Formatting and unrelated models do not affect the canonical pin.
+        ref["models"]["p9"] = {}
+        self.assertEqual(len(verify_reference(ref)), 42)
+
+    def test_partial_rows_reject_invalid_components(self):
+        ref = json.loads(REFERENCE.read_text(encoding="utf-8"))
+        baseline = verify_reference(ref)
+        rows = copy.deepcopy(baseline[:2])
+        validate_rows(rows, baseline, complete=False)
+        rows[1]["loss_components"]["comfort"] = -1.
+        rows[1]["mean_loss"] = sum(rows[1]["loss_components"].values())
+        with self.assertRaisesRegex(ValueError, "loss components"):
+            validate_rows(rows, baseline, complete=False)
+        with self.assertRaises(ValueError):
+            validate_rows(rows[:1], baseline)
+
+    def test_fingerprint_changes_when_input_changes(self):
+        with TemporaryDirectory() as tmp:
+            p = Path(tmp) / "config.gin"
+            q = Path(tmp) / "model.py"
+            p.write_text("weather A")
+            q.write_text("policy A")
+            original = fingerprint_files([p, q])
+            self.assertEqual(original, fingerprint_files([q, p]))
+            p.write_text("weather B")
+            self.assertNotEqual(original, fingerprint_files([p, q]))
+
+    def test_resume_rejects_changed_runtime_and_preserves_seed_order(self):
+        ref = json.loads(REFERENCE.read_text(encoding="utf-8"))
+        baseline = verify_reference(ref)
+        entries = [dict(s, config_path="unused") for s in ref["scenarios"]]
+
+        class Pool:
+            def __init__(self, *args, **kwargs):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                pass
+            def map(self, callback, tasks):
+                return map(callback, tasks)
+
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            args = SimpleNamespace(reference=REFERENCE, checkpoint=BEST, out=out,
+                                   transfer_work=Path(tmp) / "transfer",
+                                   workers=1, resume=False, replay_p7=False)
+            from dataclasses import dataclass
+            @dataclass(frozen=True)
+            class Spec:
+                name: str
+                checkpoint: str
+            def spec(name):
+                return Spec(name, str(BEST))
+            calls = []
+            def episode(task):
+                _, entry, _, steps, seed = task
+                i = len(calls)
+                self.assertIsNone(steps)
+                self.assertEqual(entry["scenario"], baseline[i]["scenario"])
+                self.assertEqual(seed, 42 + i)
+                if i == 2:
+                    raise RuntimeError("interrupted")
+                calls.append(seed)
+                return baseline[i]
+
+            with patch("Co_Kaggle.g8.rl.p8.evaluate.ProcessPoolExecutor", Pool), \
+                 patch("Co_Kaggle.g8.rl.p8.evaluate.runtime_fingerprint", return_value={"inputs": "a"}):
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    run(args, episode, lambda *a, **kw: entries, spec)
+            self.assertEqual(calls, [42, 43])
+            args.resume = True
+            with patch("Co_Kaggle.g8.rl.p8.evaluate.ProcessPoolExecutor", Pool), \
+                 patch("Co_Kaggle.g8.rl.p8.evaluate.runtime_fingerprint", return_value={"inputs": "b"}):
+                with self.assertRaisesRegex(ValueError, "Partial run protocol differs"):
+                    run(args, episode, lambda *a, **kw: entries, spec)
+            self.assertEqual(calls, [42, 43])
+            def complete(task):
+                _, entry, _, steps, seed = task
+                i = len(calls)
+                self.assertEqual(seed, 42 + i)
+                self.assertEqual(entry["scenario"], baseline[i]["scenario"])
+                calls.append(seed)
+                row = copy.deepcopy(baseline[i])
+                row["mean_loss"] *= .69
+                row["loss_components"] = {k: v * .69 for k, v in row["loss_components"].items()}
+                return row
+            with patch("Co_Kaggle.g8.rl.p8.evaluate.ProcessPoolExecutor", Pool), \
+                 patch("Co_Kaggle.g8.rl.p8.evaluate.runtime_fingerprint", return_value={"inputs": "a"}), \
+                 patch("builtins.print"):
+                # The first two baseline-quality rows and 40 improved rows
+                # may miss the gate; the complete report must still be saved.
+                try:
+                    run(args, complete, lambda *a, **kw: entries, spec)
+                except SystemExit as exc:
+                    self.assertEqual(exc.code, 2)
+            self.assertEqual(calls, list(range(42, 84)))
+            result = json.loads((out / "report.json").read_text())
+            self.assertEqual(len(result["rl"]), 42)
+
+    def test_shared_boiler_preserves_untouched_parent_ahu(self):
+        b = base()
+        b.ahus.append({"zones": [{"temp": 5, "damper": 10, "valve": 11}],
+                       "pressure": 9, "supply": 12, "run": 2,
+                       "outdoor": 6, "recirc": None})
+        b._make_idle_actions = lambda: (np.full(13, -1., dtype=np.float32),
+                                        np.zeros(3, dtype=np.int32))
+        c, d = b._make_idle_actions()
+        c[7], c[8], c[10], c[11], c[12] = .8, .7, .4, .5, .6
+        d[1], d[2] = 1, 1
+        parent = Mock()
+        parent.apply.return_value = {"continuous_action": c, "discrete_action": d}
+        actor = LoadActor(parent, Settings(water_min_k=310., water_min_bar=.5))
+        result = actor.apply(b, [1, 0, 294, 295, 260, 290, 285], {})
+        for i in (7, 8, 10, 11, 12):
+            self.assertEqual(result["continuous_action"][i], c[i])
+        self.assertTrue(result["discrete_action"][1])
+        self.assertEqual(d[0], 0)  # Parent arrays were not mutated.
+        self.assertEqual(c[0], -1.)
+
+    def test_export_loads_standalone(self):
+        from .export import export
+        from ..common.simulator import load_controller
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "p8.ipynb"
+            export(BEST, path)
+            policy = load_controller(23, path=path)
+            self.assertEqual(policy.__name__, "TransferPolicy")
+
+
+    def test_duplicate_training_candidates_do_not_consume_finalist_slots(self):
+        from .train import distinct_candidates, variants
+        candidates = distinct_candidates(variants(load_candidate()))
+        names = [name for name, _ in candidates]
+        self.assertIn("default", names)
+        self.assertNotIn("cold_preheat", names)
+        self.assertEqual(len(candidates),
+                         len({(a.settings, a.cold_enabled, a.warm_enabled) for _, a in candidates}))
+
+
+    def test_replaced_p7_checkpoint_rejected_even_if_candidate_matches(self):
+        from .checkpoint import load_saved_candidate
+        saved = json.loads(BEST.read_text(encoding="utf-8"))
+        saved["p7"]["weather"]["warm_gain"] = .25
+        with TemporaryDirectory() as tmp:
+            p7 = Path(tmp) / "p7.json"
+            p7.write_text(json.dumps(saved["p7"]))
+            with patch("Co_Kaggle.g8.rl.p8.checkpoint.P7", p7):
+                with self.assertRaisesRegex(ValueError, "P7 checkpoint changed"):
+                    load_saved_candidate(saved)

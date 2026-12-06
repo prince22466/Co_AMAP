@@ -53,7 +53,8 @@ The combined checkpoint has not been benchmarked over the complete panel.
 Use the full training script rather than selecting a checkpoint on a
 single trace. It screens the worst climate families on the four training
 buildings at 1,728 steps, compares finalists on all 20 training scenarios
-at 4,320 steps, and includes exact P7 as a fallback candidate. Buildings
+at 4,320 steps, and includes exact P7 as a fallback candidate. Identical parameter sets
+are screened once, so duplicate candidates cannot consume finalist slots. Buildings
 5, 8 and transfer are excluded from fitting. The 42-case panel already
 guided development and is **not independent hidden-test evidence**.
 
@@ -73,11 +74,12 @@ python -m unittest Co_Kaggle.g8.rl.p8.test_p8
 # Evaluate the supplied candidate against the exact archived P7 reference;
 # never overwrite common/evaluation_records.json.
 python -m Co_Kaggle.g8.rl.p8.evaluate --out p8_initial_full --workers 4
-# Add --replay-p7 for a fresh parity check; add --resume to resume a partial run.
+# Add --replay-p7 for fresh P7 parity (recommended for final acceptance);
+# add --resume to resume a partial run with the same exact inputs.
 
 # Train/select from fresh returns on train buildings only
 python -m Co_Kaggle.g8.rl.p8.train --out p8_run --workers 4
-python -m Co_Kaggle.g8.rl.p8.evaluate --checkpoint p8_run/best.json --out p8_full --workers 4
+python -m Co_Kaggle.g8.rl.p8.evaluate --checkpoint p8_run/best.json --out p8_full --workers 4 --replay-p7
 
 # Standalone notebook for the precise selected checkpoint (only submit
 # after evaluating it; do not assume the 30% target is met).
@@ -86,13 +88,39 @@ python -m Co_Kaggle.g8.rl.p8.export p8_run/best.json p8.ipynb
 
 The evaluation writes a frozen checkpoint, per-model partial records and
 a final report with all 42 raw rows, climate breakdown, paired losses,
-checkpoint/reference SHA-256, and meets_30_percent. It exits 2 if the
+checkpoint/reference SHA-256, runtime input fingerprint, and
+meets_30_percent. The historical P7 reference is archived at
+`results/p7_reference.json` and its protocol/raw rows and parent P7 coefficients are hash-pinned.
+Resume requires unchanged policy and simulator inputs, Python and package
+versions; concurrent writers to one output directory are blocked. It exits 2 if the
 target is missed. It rejects any scenario, source, step, terminal-status
 or loss-component mismatch. No synthetic or partial results count
-toward the gate. Direct discovery by `common.evaluate_all --models p8`
-also works, but use the P8 evaluation command for strict gate checking.
+toward the gate. Without `--replay-p7`, the gate is a numerical comparison
+against the pinned archived result, not a fresh same-installation parity
+check. Direct discovery by
+`common.evaluate_all --models p8 --out p8_common_eval.json` also works,
+but use the P8 evaluation command for strict gate checking. Always pass
+an explicit output path to the common evaluator to preserve its records.
 
-Six controller/gate unit tests passed, and standalone notebook action parity
+Fourteen controller/gate unit tests passed after the PR review, and standalone notebook action parity
 passed on four observations using real Fairbanks topology (initial, cold,
 hot, and mild). No full-panel P8 result has been recorded in this change. The checkpoint
 is an experimental initializer, not a validated submission.
+
+## Review rechecks
+
+The combined released initializer was replayed against P7 with the same
+seeds on the two previously explored scenarios. The exact checkpoint
+digest and raw rows are stored in `results/review_checks.json`, separate
+from the earlier exploratory revisions in `probes.json`. Both 288-step
+runs completed with valid actions but the initializer regressed in loss:
+Fairbanks 0.00718999 -> 0.01232143, Phoenix 0.00106672 -> 0.00135010.
+The short horizons had zero comfort penalty for both controllers, so
+these are additional energy/carbon costs, not full-episode scores.
+The exported notebook also matched the local policy on 12 action checks
+using real topology metadata from the two configurations.
+
+The 1,728-step reruns of the same **combined** checkpoint reproduced the
+previous independent cold/warm improvements exactly: Fairbanks
+0.08914474 -> 0.08090248 (9.25%) and Phoenix 0.03093435 -> 0.02399693
+(22.43%). These two cases are not the full 42-scenario benchmark.
