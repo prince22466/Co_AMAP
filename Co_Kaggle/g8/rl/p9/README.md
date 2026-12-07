@@ -85,3 +85,12 @@ reset 0.07798430, full-water weighted valves 0.07889225, deeper setback
 0.08185478, higher valve floor 0.07830752. These are archived separately
 in `results/water_probes.json`. Reset improved on P8 by 3.61%; the
 earlier capped probe was stronger, so it informs the initializer.
+
+### PR review safeguards
+
+The evaluator records each completed row's model name and seed, and
+validates both on resume. Partial files from the initial pre-review P9
+implementation are incompatible and must be rerun in a new output directory.
+Training rejects invalid/unreconciled loss components and refuses to
+overwrite partial training reports. Notebook export validates before replacing
+the output and refuses to overwrite its input checkpoint.

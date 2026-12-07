@@ -14,7 +14,7 @@ from ..common.evaluation import comparison, mean_loss, save_json
 from ..common.simulator import default_data_root, verify_training_manifest, discover_scenarios
 from ..p5.train import output_writer
 from ..p8.evaluate import REFERENCE, verify_reference, validate_rows, runtime_fingerprint, fingerprint_files
-from .checkpoint import BEST, P8, frozen_parent, load_candidate
+from .checkpoint import BEST, P8, frozen_parent, load_saved_p9
 
 
 def report(reference, p8_rows, p9_rows):
@@ -48,22 +48,35 @@ def provenance(root, entries):
     }))
 
 
-def run(args):
-    from ..common.evaluate_all import _run_episode, discover_all_scenarios, resolve_model_spec
-    reference = json.loads(REFERENCE.read_bytes())
+def validate_replay_rows(rows, protocol, model, *, complete=True):
+    """Reject mislabeled/swapped rows before a resumed score can be used."""
+    validate_rows(rows, protocol, complete=complete)
+    for i, row in enumerate(rows):
+        if row.get("model") != model or row.get("seed") != 42 + i:
+            raise ValueError("Replay row model/seed differs from protocol")
+
+
+def run(args, *, runner=None, discover=None, resolve=None, pool_type=ProcessPoolExecutor):
+    # Injectable seams allow testing the complete resume/gate orchestration
+    # without simulating 84 episodes or importing torch.
+    if runner is None or discover is None or resolve is None:
+        from ..common.evaluate_all import _run_episode, discover_all_scenarios, resolve_model_spec
+        runner, discover, resolve = _run_episode, discover_all_scenarios, resolve_model_spec
+    reference_raw = REFERENCE.read_bytes()
+    reference = json.loads(reference_raw)
     protocol = verify_reference(reference)
     root = default_data_root()
     verify_training_manifest(root, discover_scenarios(root))
     if args.out.is_relative_to(root.resolve()) or args.out.is_relative_to(args.transfer_work):
         raise ValueError("Output must be outside simulator inputs")
-    entries = discover_all_scenarios(root, [], "all", transfer_work=args.transfer_work)
+    entries = discover(root, [], "all", transfer_work=args.transfer_work)
     if [(e["scenario"], e["source"]) for e in entries] != [
         (r["scenario"], r["source"]) for r in protocol
     ]:
         raise ValueError("Enhanced panel differs from reference")
-    frozen_parent()
-    load_candidate(args.checkpoint)
     raw = {"p8": P8.read_bytes(), "p9": args.checkpoint.read_bytes()}
+    frozen_parent(raw["p8"])
+    load_saved_p9(raw["p9"])
     frozen = {n: args.out / f"evaluated_{n}.json" for n in raw}
     hashes = {n: hashlib.sha256(v).hexdigest() for n,v in raw.items()}
     for name, path in frozen.items():
@@ -73,13 +86,13 @@ def run(args):
         else:
             path.write_bytes(raw[name])
     identity = {"checkpoint_sha256": hashes, "runtime": provenance(root, entries),
-                "reference_sha256": hashlib.sha256(REFERENCE.read_bytes()).hexdigest(),
+                "reference_sha256": hashlib.sha256(reference_raw).hexdigest(),
                 "seed": 42, "steps": "full"}
     started = time.monotonic()
     all_rows = {}
-    with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
+    with pool_type(args.workers, mp_context=get_context("spawn")) as pool:
         for name, path in frozen.items():
-            model = replace(resolve_model_spec(name), checkpoint=str(path))
+            model = replace(resolve(name), checkpoint=str(path))
             partial = args.out / f"{name}_partial.json"
             rows = []
             if partial.exists():
@@ -89,14 +102,15 @@ def run(args):
                 if previous["identity"] != identity:
                     raise ValueError("Cannot resume with changed inputs")
                 rows = previous["rows"]
-                validate_rows(rows, protocol, complete=False)
+                validate_replay_rows(rows, protocol, name, complete=False)
             tasks = [(str(root), entry, model, None, 42+i)
                      for i,entry in enumerate(entries) if i >= len(rows)]
-            for row in pool.map(_run_episode, tasks):
-                rows.append(row)
-                validate_rows(rows, protocol, complete=False)
+            for task, row in zip(tasks, pool.map(runner, tasks), strict=True):
+                rows.append({**row, "model": name, "seed": task[-1]})
+                validate_replay_rows(rows, protocol, name, complete=False)
                 save_json(partial, {"identity": identity, "rows": rows})
                 print(name, row["scenario"], row["mean_loss"], flush=True)
+            validate_replay_rows(rows, protocol, name)
             all_rows[name] = rows
     if (any(p.read_bytes() != raw[n] for n,p in frozen.items())
             or provenance(root, entries) != identity["runtime"]

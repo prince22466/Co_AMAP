@@ -28,7 +28,8 @@ class Settings:
                   "cooling_gain": (.05, 1.), "cold_cooling_gain": (.05, 1.), "cold_cooling_margin": (0., 1.5),
                   "water_min_k": (310., 350.), "water_min_bar": (1., 20.)}
         for name, (lo, hi) in bounds.items():
-            if not lo <= getattr(self, name) <= hi:
+            value = getattr(self, name)
+            if type(value) not in (int, float) or not lo <= value <= hi:
                 raise ValueError(f"Invalid P9 {name}")
         for name in ("valve_weighting", "economizer", "cold_enabled", "warm_enabled"):
             if type(getattr(self, name)) is not bool:
@@ -43,12 +44,16 @@ class PlantActor:
     def apply(self, baseline, obs, nominal):
         s = self.settings
         action = self.parent.apply(baseline, obs, nominal)
+        if not (s.cold_enabled or s.warm_enabled):
+            return action
         now = baseline._value(obs, baseline.fields.get("comfort_mode_now"))
         soon = baseline._value(obs, baseline.fields.get("comfort_mode_soon"))
         if not (math.isfinite(now) and math.isfinite(soon)):
             return action
         occupied = max(now, soon) >= .5
         low, high = baseline.comfort
+        if not (math.isfinite(low) and math.isfinite(high) and low < high):
+            return action
         heat_target = low + min(s.heat_margin, (high-low)/2) if occupied else low-s.setback
 
         plans = []

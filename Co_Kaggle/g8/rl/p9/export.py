@@ -12,11 +12,14 @@ from .model import PlantActor, Settings
 
 
 def export(checkpoint, output):
+    checkpoint, output = Path(checkpoint).resolve(), Path(output).resolve()
+    if output in (checkpoint, P8.resolve(), BEST.resolve()):
+        raise ValueError("Notebook output must not overwrite a checkpoint")
     actor = load_candidate(checkpoint)
     with TemporaryDirectory() as tmp:
         parent = Path(tmp) / "p8.ipynb"
         export_p8(P8, parent)
-        nb = json.loads(parent.read_text())
+        nb = json.loads(parent.read_text(encoding="utf-8"))
     cell, = [c for c in nb["cells"] if "class TransferPolicy(" in "".join(c["source"])]
     source = "".join(cell["source"]).replace("class TransferPolicy(", "class P8Policy(", 1)
     source += "\n\n" + inspect.getsource(Settings).replace("class Settings:", "class P9Settings:")
@@ -34,8 +37,12 @@ class TransferPolicy(P8Policy):
     for c in nb["cells"]:
         if c["cell_type"] == "code":
             c.update(outputs=[], execution_count=None)
-    Path(output).write_text(json.dumps(nb, indent=1, ensure_ascii=False)+"\n")
-    load_controller(23,path=Path(output))
+    # Verify before publishing the finished notebook.
+    with TemporaryDirectory(dir=output.parent) as tmp:
+        staged = Path(tmp) / "p9.ipynb"
+        staged.write_text(json.dumps(nb, indent=1, ensure_ascii=False)+"\n", encoding="utf-8")
+        load_controller(23,path=staged)
+        staged.replace(output)
 
 
 if __name__ == "__main__":

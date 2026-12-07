@@ -5,10 +5,11 @@ from dataclasses import replace
 from multiprocessing import get_context
 from pathlib import Path
 
-from ..common.evaluation import comparison, mean_loss, save_json, split_scenarios
+from ..common.evaluation import mean_loss, save_json, split_scenarios
 from ..common.simulator import default_data_root, discover_scenarios, verify_training_manifest
 from ..p4.train import rollout
 from ..p5.train import output_writer
+from ..p8.evaluate import validate_rows
 from .checkpoint import load_candidate, payload
 
 
@@ -45,8 +46,11 @@ def screen(pool, root, candidates, cases, seeds, steps, path):
             (r["steps"],r["terminated"],r["truncated"],r["full_episode"]) != (steps,False,False,False)
             for r in result):
             raise ValueError("Incomplete training rollouts")
-        if rows:
-            comparison(rows[0]["rows"], result)
+        # Same component reconciliation as the full evaluation; training rows
+        # omit source, so attach the known shipped source for validation.
+        tagged = [dict(r, source="shipped") for r in result]
+        anchor = [dict(r, source="shipped") for r in rows[0]["rows"]] if rows else tagged
+        validate_rows(tagged, anchor)
         rows.append({"name": name, "loss": mean_loss(result), "rows": result,
                      "checkpoint": payload(actor.settings)})
         save_json(path, {"steps":steps, "seeds": {c:seeds[c] for c in cases}, "candidates": rows})
@@ -80,7 +84,7 @@ def main():
         candidates=[(n,a) for n,a in candidates if n in requested]
     args.out.mkdir(parents=True,exist_ok=True)
     with output_writer(args.out/"best.json"):
-        if (args.out/"best.json").exists():
+        if any((args.out/name).exists() for name in ("best.json", "screen.json", "selection.json")):
             p.error("Choose a new training directory")
         with ProcessPoolExecutor(args.workers,mp_context=get_context("spawn")) as pool:
             ranked=screen(pool,root,candidates,focus,seeds,args.screen_steps,args.out/"screen.json")

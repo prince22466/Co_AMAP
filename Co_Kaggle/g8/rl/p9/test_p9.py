@@ -1,18 +1,22 @@
 """Controller safety, pinned baseline, export and gate tests."""
 import copy
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+from types import SimpleNamespace
+from contextlib import redirect_stdout
+from io import StringIO
 import numpy as np
 from ..p8.test_p8 import base
 from ..p8.evaluate import REFERENCE, verify_reference
 from .checkpoint import BEST, load_candidate
-from .evaluate import report
+from .evaluate import report, run, validate_replay_rows
 from .export import export
 from .model import PlantActor, Settings
+from .train import screen, variants
 
 
 def actor():
@@ -62,6 +66,8 @@ class P9Tests(unittest.TestCase):
         self.assertIsInstance(load_candidate(),PlantActor)
         with self.assertRaises(ValueError):
             Settings(cold_capacity=float("nan"))
+        with self.assertRaises(ValueError):
+            Settings(heat_gain=True)
         with TemporaryDirectory() as tmp:
             path=Path(tmp)/"bad.json"
             saved=json.loads(BEST.read_bytes())
@@ -127,6 +133,105 @@ class P9Tests(unittest.TestCase):
                 self.assertEqual(set(expected), set(actual))
                 for key in expected:
                     np.testing.assert_array_equal(actual[key], expected[key])
+
+    def test_shared_boiler_and_parent_actions_preserved(self):
+        b = base()
+        b.ahus.append({"zones": [{"temp": 5, "damper": 10, "valve": 11}],
+                       "pressure": 9, "supply": 12, "run": 2,
+                       "outdoor": 6, "recirc": None})
+        c = np.full(13, -1., dtype=np.float32)
+        d = np.zeros(3, dtype=np.int32)
+        c[7], c[8], c[10], c[11], c[12] = .8, .7, .4, .5, .6
+        d[1], d[2] = 1, 1
+        a = replace(actor(), settings=Settings(water_min_k=310., water_min_bar=1.))
+        a.parent.apply.return_value = {"continuous_action": c, "discrete_action": d}
+        result = a.apply(b, [1, 0, 294, 295, 260, 290, 285], {})
+        for i in (7, 8):
+            self.assertGreaterEqual(result["continuous_action"][i], c[i])
+        for i in (9, 10, 11, 12):
+            self.assertEqual(result["continuous_action"][i], c[i])
+        self.assertEqual(result["discrete_action"][1], 1)
+        self.assertEqual(result["discrete_action"][2], 1)
+        self.assertEqual(c[0], -1.)
+        self.assertEqual(d[0], 0)
+
+    def test_run_resume_preserves_checkpoint_and_row_identity(self):
+        protocol = verify_reference(json.loads(REFERENCE.read_bytes()))
+        entries = [dict(s, config_path="unused") for s in
+                   json.loads(REFERENCE.read_bytes())["scenarios"]]
+
+        @dataclass(frozen=True)
+        class Spec:
+            name: str
+            checkpoint: str = ""
+
+        class Pool:
+            def __init__(self, *args, **kwargs): pass
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def map(self, fn, tasks): return map(fn, tasks)
+
+        calls = []
+        def replay(task):
+            _, entry, model, steps, seed = task
+            self.assertIsNone(steps)
+            self.assertEqual(entry["scenario"], protocol[seed-42]["scenario"])
+            calls.append((model.name, seed))
+            if model.name == "p9" and seed == 44 and not args.resume:
+                raise RuntimeError("simulated interruption")
+            row = copy.deepcopy(protocol[seed-42])
+            if model.name == "p9":
+                row["mean_loss"] *= .69
+                row["loss_components"] = {k: v*.69 for k,v in row["loss_components"].items()}
+            return row
+
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)/"out"
+            out.mkdir()
+            args = SimpleNamespace(out=out, transfer_work=Path(tmp)/"transfer",
+                                   checkpoint=BEST, workers=1, resume=False)
+            kwargs = dict(runner=replay, discover=lambda *a, **k: entries,
+                          resolve=Spec, pool_type=Pool)
+            with patch("Co_Kaggle.g8.rl.p9.evaluate.provenance", return_value={"test": True}), redirect_stdout(StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "interruption"):
+                    run(args, **kwargs)
+                self.assertFalse((out/"report.json").exists())
+                partial = out/"p9_partial.json"
+                prior = json.loads(partial.read_bytes())
+                self.assertEqual([r["seed"] for r in prior["rows"]], [42,43])
+                prior["rows"][0]["seed"] = 99
+                partial.write_text(json.dumps(prior))
+                args.resume = True
+                with self.assertRaisesRegex(ValueError, "model/seed"):
+                    run(args, **kwargs)
+                prior["rows"][0]["seed"] = 42
+                partial.write_text(json.dumps(prior))
+                calls.clear()
+                run(args, **kwargs)
+                self.assertEqual(calls, [("p9", i) for i in range(44,84)])
+                self.assertTrue(json.loads((out/"report.json").read_bytes())["meets_30_percent"])
+
+    def test_training_rejects_invalid_components(self):
+        class Pool:
+            def map(self, fn, tasks):
+                return [{"scenario": case, "steps": steps, "terminated": False,
+                         "truncated": False, "full_episode": False,
+                         "mean_loss": .1, "loss_components": {
+                             "comfort": -.1, "energy": .2, "carbon": 0.}}
+                        for _, case, steps, _, _ in tasks]
+        with TemporaryDirectory() as tmp:
+            case = "building_train_1/fairbanks_1"
+            with self.assertRaisesRegex(ValueError, "loss components"):
+                screen(Pool(), Path(tmp), variants(load_candidate())[:1],
+                       [case], {case:44}, 3, Path(tmp)/"screen.json")
+
+    def test_export_rejects_checkpoint_as_output(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"best.json"
+            path.write_bytes(BEST.read_bytes())
+            with self.assertRaises(ValueError):
+                export(path, path)
+            self.assertEqual(path.read_bytes(), BEST.read_bytes())
 
     def test_export(self):
         with TemporaryDirectory() as tmp:

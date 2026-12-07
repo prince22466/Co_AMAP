@@ -10,8 +10,8 @@ P8_SHA256 = "bf8fadb37e9f2e333a3196e7d2f4fd0fdcc0bec7ca5b036af997445278971cdd"
 SIGNATURE = "g8.p9.plant-dispatch.v1"
 
 
-def frozen_parent():
-    saved = json.loads(P8.read_text(encoding="utf-8"))
+def frozen_parent(raw=None):
+    saved = json.loads(P8.read_bytes() if raw is None else raw)
     if p7_digest(saved) != P8_SHA256:
         raise ValueError("Released P8 checkpoint changed")
     return saved
@@ -23,7 +23,11 @@ def payload(settings):
 
 
 def load_candidate(path=BEST):
-    saved = json.loads(Path(path).read_text(encoding="utf-8"))
+    return load_saved_p9(Path(path).read_bytes())
+
+
+def load_saved_p9(raw):
+    saved = json.loads(raw)
     if saved["signature"] != SIGNATURE or saved["p8_sha256"] != P8_SHA256:
         raise ValueError("Invalid P9 parent or signature")
     if set(saved["settings"]) != {f.name for f in fields(Settings)}:
