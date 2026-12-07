@@ -481,7 +481,20 @@ def main() -> None:
 
     out_path = args.out.resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    p0_loss: float | None = None
+    if out_path.is_file():
+        existing = json.loads(out_path.read_text(encoding="utf-8"))
+        if (
+            existing.get("split") == records["split"]
+            and existing.get("steps") == records["steps"]
+            and existing.get("seed") == records["seed"]
+            and existing.get("scenarios") == records["scenarios"]
+        ):
+            records["models"] = existing.get("models", {})
+    p0_loss: float | None = (
+        records["models"]["p0"]["summary"]["mean_loss"]
+        if "p0" in records["models"]
+        else None
+    )
 
     with ProcessPoolExecutor(
         max_workers=args.workers, mp_context=get_context("spawn")
@@ -515,6 +528,9 @@ def main() -> None:
                 "summary": summary,
                 "scenarios": rows,
             }
+            records["models"] = dict(
+                sorted(records["models"].items(), key=lambda kv: _p_number(kv[0]))
+            )
             save_json(out_path, records)
             print(
                 f"[{spec.name}] mean_loss={summary['mean_loss']:.6f} "
