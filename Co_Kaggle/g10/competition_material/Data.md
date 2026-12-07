@@ -1,52 +1,66 @@
-Dataset Description(https://www.kaggle.com/competitions/google-verifiable-quantum-circuit-compilation/data)
-Your task is to optimize three quantum circuits relevant for combinatorial optimization, fusion research, and chemistry. The more optimal the circuit, the sooner it will be possible to build working implementations on real quantum hardware.
+# Dataset and functional contracts
 
-Problem specification
-The verifiers in verifiers/ are the authoritative specification, and the paper explains each contract. A verifier simulates your circuit with kickmix on many inputs and checks every shot: inputs restored, scratch qubits back to 
-, and the right phase. Measurement-based uncomputation is allowed. Tests are seeded from your submission's hash plus a secret salt, so any change to a circuit gets fresh tests (paper §II.C).
+Sources: [official competition data](https://www.kaggle.com/competitions/google-verifiable-quantum-circuit-compilation/data), [companion paper v1](https://arxiv.org/html/2610.23832v1) (Sections II.3, III.1–III.3 and Appendix A), and the accompanying PDF.
 
-invsqrt (the paper's Benchmark I, §III.A)
-Map 
- for every 
- from 1 to 3,133,452, held in a 22-qubit register named x. Each input is tested 64 times, and every phase must be within 
- turns. Cost: qubits × Toffoli-equivalents (Toffolis plus T gates / 4, with rotations priced in T gates).
+The three tasks optimize fault-tolerant quantum circuits. The official executable verifiers and metric take precedence over this summary. Test randomness depends on the circuit hash and competition salt. Preserve required registers, clean workspace and correct phase; measurement-based uncomputation is permitted.
 
-dqi (the paper's Benchmark II, §III.B)
-A reversible decoder for the Reed–Solomon code 
- over 
-. Given error syndromes in registers S0 to S69 and a classical record 
- in E0 to E4094, it restores the syndromes and applies the phase 
- for the error 
-. It is tested on 102,400 shots; failures are allowed but raise the cost. Cost: 
-, with 
- a repetition factor that grows with the failure rate (paper Eq. (43)).
+## invsqrt — Benchmark I
 
-dfthcsos (the paper's Benchmark III, §III.C and App. A)
-Circuits that load the Givens-rotation angles of a factorized FeMoCo Hamiltonian, one batch of 
- angles per circuit, plus the factorization and rotation tree in submission.npz. A submission is rejected if any circuit uses more than 128 qubits, if the encoded Hamiltonian is more than 20 mHa from the reference, or if the LCU normalization 
- or 
- Ha. Cost: 
- over the whole block encoding (paper Eq. (44)). The full contract is in verifiers/dfthcsos/SCORING_README.md, and the starter kit builds a complete submission from the provided baseline.
+Implement
 
-Files
-verifiable_circuit_compilation.pdf
+$$
+|x\rangle|0\rangle \mapsto e^{2\pi i/\sqrt{x}}|x\rangle|0\rangle.
+$$
 
-The paper behind the competition, also on arXiv as arXiv:2610.23832.
+- Exactly one named quantum register, x, containing 22 distinct qubits.
+- Integer domain: 1 through 3,133,452 inclusive.
+- 64 shots per input; 200,540,928 total.
+- Restore x and return all scratch to zero.
+- Zero failed shots permitted.
+- Phase tolerance in turns, with circular distance modulo one:
 
-sample_submission/
+$$
+\tau(x)=2^{-24}/\sqrt{x}.
+$$
 
-The reference submission, which scores 1.0: invsqrt.kmb, dqi.kmb and dfthcsos/ (angle_k_0.kmb to angle_k_9.kmb and submission.npz). Zip its contents to submit; text .kmx circuits are accepted too.
+The phase error margin also affects rotation synthesis cost; see Evaluation.md.
 
-verifiers/
+## dqi — Benchmark II
 
-Each task's verifier, as the leaderboard runs it, with the script that writes its reference circuit. verifiers/dfthcsos/ also holds that task's inputs.
+Reed–Solomon code [4095, 4025, 71] over GF(2^12), with error weight at most 35. The circuit receives syndrome s and classical measurement record c, not the underlying error vector e.
 
-kickmix/
+- S0 through S69: 70 syndrome registers, each 12 qubits (840 input qubits).
+- E0 through E4094: 4095 classical record registers of 12 bits each (49,140 bits).
+- Restore syndrome and clean workspace; required phase is
 
-The kickmix circuit simulator, kickmix.so, built for the Kaggle notebook image. Add this folder to sys.path to import kickmix.
+$$
+(-1)^{c\cdot\operatorname{bin}(e)}.
+$$
 
-The dfthcsos starter kit is a separate dataset, the Verifiable Circuit Compilation Starter Kit. It builds a complete dfthcsos submission from the provided baseline in three steps, and its page describes its files.
+- 102,400 randomized shots.
+- Error weights follow the distribution in paper Eq. (44), not a uniform distribution over weights. Conditional on weight, positions are sampled without replacement and nonzero field symbols uniformly.
+- Use the official verifier for field representation, register bit order and syndrome convention.
+- Failures increase the repetition overhead; see Evaluation.md.
 
-Pending Kickmix Update
-Note that the kickmix library should be available on PyPi in the near future. When it's available there we'll drop it from the competition dataset and migrate the metric to use the PyPi copy.
+## dfthcsos — Benchmark III
 
+Submit Boolean ANGLE oracles together with the factorization and ordered Givens tree. For N orbitals and batch size J, the paper specifies 1 <= J <= N-1 and K = ceil((N-1)/J) batches. Angle batches overwrite the previous batch in place; reverse traversal clears the target. Named registers are selection and target; selection width is ceil(log2(N+RB)), and target width is beta*J, with beta the angle precision. See paper III.3.4–III.3.6 for fixed-point conventions and final-batch handling; use the verifier for exact serialization and register requirements.
+
+- Each ANGLE circuit must use at most 128 qubits.
+- Reconstructed Hamiltonian accuracy is constrained to 20 mHa (0.020 Ha); check both one- and two-electron residuals using official conventions, including symmetry corrections.
+- The reported competition lower bounds are Lambda > 49.0 and E_gap > 3.914898 Ha ([secondary contract summary](https://qarena.ai/b/dfthcsos)). These bounds have not been independently checked against the executable verifier; do not hardcode them without checking SCORING_README.md and verifier code.
+- Cost includes the entire block encoding, not only ANGLE circuits.
+
+## Competition files
+
+| Path | Purpose |
+|---|---|
+| verifiable_circuit_compilation.pdf | Companion paper (arXiv:2610.23832) |
+| sample_submission/ | Reference submission scoring 1.0; contains invsqrt.kmb, dqi.kmb, dfthcsos/angle_k_0.kmb through angle_k_9.kmb and submission.npz |
+| verifiers/ | Authoritative task verifiers and baseline generation scripts |
+| verifiers/dfthcsos/SCORING_README.md | Detailed chemistry contract |
+| kickmix/ | Simulator distribution (kickmix.so in the original dataset, built for Kaggle); add directory to sys.path if using that distribution |
+
+The separate Verifiable Circuit Compilation Starter Kit dataset supplies a baseline chemistry submission workflow. The organizers announced a planned migration of kickmix to PyPI; verify the installed version and official metric environment before using it.
+
+Zip the contents of sample_submission/ (not the enclosing directory) for a baseline submission. Both .kmb and .kmx circuit formats are accepted. See Evaluation.md for the archive schema.
