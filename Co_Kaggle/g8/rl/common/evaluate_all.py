@@ -126,7 +126,11 @@ def resolve_model_spec(name: str) -> ModelSpec:
         return ModelSpec("p8", "residual", "Load-adaptive AHU and boiler reset over P7",
                          str(RL_DIR / "p8" / "results" / "best.json"))
 
-    # Extensible hook for future p9, p10, ...
+    if name == "p9":
+        return ModelSpec("p9", "residual", "Demand-weighted plant dispatch over P8",
+                         str(RL_DIR / "p9" / "results" / "best.json"))
+
+    # Extensible hook for future p10, ...
     pkg = f"{__package__.rsplit('.', 1)[0]}.{name}"
     for submod in ("checkpoint", "model", "evaluate"):
         try:
@@ -201,6 +205,10 @@ def load_runtime_policy(spec: ModelSpec) -> tuple[str, Any, int]:
 
         if spec.name == "p8":
             from ..p8.checkpoint import load_candidate
+            return ("residual", load_candidate(Path(spec.checkpoint)), 1)
+
+        if spec.name == "p9":
+            from ..p9.checkpoint import load_candidate
             return ("residual", load_candidate(Path(spec.checkpoint)), 1)
 
     if spec.kind == "custom":
