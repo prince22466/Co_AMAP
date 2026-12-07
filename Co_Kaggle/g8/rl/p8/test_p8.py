@@ -244,6 +244,58 @@ class P8Tests(unittest.TestCase):
             self.assertEqual(policy.__name__, "TransferPolicy")
 
 
+    def test_version_38_is_exact_export_of_reviewed_p8(self):
+        from .export import export
+        released = BEST.parents[3] / "submissions/submission-nb - Version 38.ipynb"
+        with TemporaryDirectory() as tmp:
+            regenerated = Path(tmp) / "regenerated.ipynb"
+            export(BEST, regenerated)
+            self.assertEqual(json.loads(released.read_text(encoding="utf-8")),
+                             json.loads(regenerated.read_text(encoding="utf-8")))
+            entrypoint = json.loads(released.read_text(encoding="utf-8"))["cells"][-1]
+            self.assertEqual("".join(entrypoint["source"]).strip(),
+                             "smart_buildings_inference_server.SmartBuildingsInferenceServer(TransferPolicy).run()")
+
+    def test_version_38_gateway_actions_match_p8(self):
+        from ..common.simulator import load_controller
+        released = BEST.parents[3] / "submissions/submission-nb - Version 38.ipynb"
+        meta = {
+            "n_continuous_action": 9, "n_discrete_action": 2,
+            "observation_field_names": [
+                "comfort_mode_now", "comfort_mode_soon", "ahs_ahu_1_outside_air_temperature_sensor",
+                *[f"VAV_{i}_zone_air_{suffix}" for i in (1, 2) for suffix in (
+                    "temperature_sensor", "heating_temperature_setpoint_sensor",
+                    "cooling_temperature_setpoint_sensor")],
+            ],
+            "temp_indices": [0], "pressure_indices": [1, 2],
+            "recirculation_indices": [3], "water_indices": [4],
+            "comfort_temp_window": [294., 297.], "eco_temp_window": [291., 300.],
+            "morning_start_hour": 7, "evening_start_hour": 18,
+            "ahu_zone_assignments": {"ahu_1": ["room_1", "room_2"]},
+            "zone_action_indices": {
+                "VAV_1": {"supply_air_damper_percentage_command": 5,
+                          "reheat_valve_percentage_command": 6},
+                "VAV_2": {"supply_air_damper_percentage_command": 7,
+                          "reheat_valve_percentage_command": 8},
+            },
+        }
+        baseline = load_controller(23)(meta, None)
+        deployed = load_controller(23, path=released)(meta, None)
+        actor = load_candidate()
+        cases = [(260, 282, 283, 1, 0), (270, 291, 294, 0, 1),
+                 (310, 306, 308, 1, 0), (285, 295, 296, 1, 0),
+                 (310, 295, 296, 0, 0), (305, 290, 302, 1, 0),
+                 (float("nan"), 295, 296, 1, 0), (260, 309, 285, 1, 0)]
+        for outside, t1, t2, now, soon in cases:
+            with self.subTest(outside=outside, t1=t1, t2=t2, now=now, soon=soon):
+                obs = np.array([now, soon, outside, t1, 294, 297, t2, 294, 297],
+                               dtype=np.float32)
+                expected = actor.apply(baseline, obs, baseline.get_action(obs))
+                actual = deployed.get_action(obs)
+                self.assertEqual(set(expected), set(actual))
+                for key in expected:
+                    np.testing.assert_array_equal(actual[key], expected[key])
+
     def test_duplicate_training_candidates_do_not_consume_finalist_slots(self):
         from .train import distinct_candidates, variants
         candidates = distinct_candidates(variants(load_candidate()))

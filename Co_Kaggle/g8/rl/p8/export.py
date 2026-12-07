@@ -34,7 +34,7 @@ class TransferPolicy(P7Policy):
     source += "\n\n" + inspect.getsource(Settings) + "\n\n" + inspect.getsource(LoadActor) + "\n\n" + wrapper
     compile(source, str(output), "exec")
     cell["source"] = source.splitlines(keepends=True)
-    nb["cells"][0]["source"] = ["# P8 · Load-adaptive dispatch candidate\n"]
+    nb["cells"][0]["source"] = ["# Version 38 · P8 load-adaptive dispatch candidate\n"]
     for c in nb["cells"]:
         if c["cell_type"] == "code":
             c.update(outputs=[], execution_count=None)

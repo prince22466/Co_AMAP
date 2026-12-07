@@ -102,7 +102,7 @@ check. Direct discovery by
 but use the P8 evaluation command for strict gate checking. Always pass
 an explicit output path to the common evaluator to preserve its records.
 
-Fourteen controller/gate unit tests passed after the PR review, and standalone notebook action parity
+Sixteen controller/gate/export unit tests pass (including Version 38 parity), and standalone notebook action parity
 passed on four observations using real Fairbanks topology (initial, cold,
 hot, and mild). No full-panel P8 result has been recorded in this change. The checkpoint
 is an experimental initializer, not a validated submission.
@@ -124,3 +124,21 @@ The 1,728-step reruns of the same **combined** checkpoint reproduced the
 previous independent cold/warm improvements exactly: Fairbanks
 0.08914474 -> 0.08090248 (9.25%) and Phoenix 0.03093435 -> 0.02399693
 (22.43%). These two cases are not the full 42-scenario benchmark.
+
+## Version 38 submission notebook
+
+[`submission-nb - Version 38.ipynb`](../../submissions/submission-nb%20-%20Version%2038.ipynb)
+is the standalone export of the reviewed initializer at `results/best.json`.
+It embeds the complete P7 parent and P8 controller and settings. The final
+cell retains the organizer gateway's `TransferPolicy` entry point. No
+repository imports or external checkpoint files are required for inference.
+
+Regenerate the identical notebook from the repository root:
+
+```sh
+python -m Co_Kaggle.g8.rl.p8.export Co_Kaggle/g8/rl/p8/results/best.json "Co_Kaggle/g8/submissions/submission-nb - Version 38.ipynb"
+```
+
+The release test compares the regenerated notebook and checks gateway
+actions against the local P8 actor. Version 38 remains an experimental
+candidate, not a certified full-panel 30% improvement.
