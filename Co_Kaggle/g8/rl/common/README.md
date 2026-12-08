@@ -1,13 +1,14 @@
 # Shared RL infrastructure
 
-P1–P4 use this package without importing one another's implementation.
-Profile-based learners can supply their own model factory and training algorithm;
-P4 uses only the simulator and evaluation helpers.
+Profile-based learners can supply their own model factory and training algorithm.
+Residual policies use a shared runner that applies their adjustments to V23 commands.
 
 - profiles.py: V23 operating profile definitions, controller adapter, features.
 - rollout.py: fresh simulator environment, ordered process-based dispatch,
   independent baseline actions, raw reward/component accounting, optional
   stochastic macro-step trajectory collection, model snapshots.
+- `residual_rollout.py` scores residual policies on shipped or custom scenarios
+  and can check whether two policies issue the same commands on a seeded run.
 - evaluation.py: building-disjoint split, paired raw loss, initial baseline
   parity checks, atomic JSON reporting.
 - simulator.py: load the original V23 notebook, validate actions, find scenarios,
@@ -22,5 +23,4 @@ returns raw macro-step trajectory and bootstrap, with explicit gamma and
 reward_scale; P1 computes GAE outside this package. Dispatch requires a
 picklable worker; it preserves input order and per-scenario seeds.
 
-The shared helpers do not import versioned RL code. P0’s benchmark and
-existing RL entry points remain unchanged.
+The `evaluate_all.py` benchmark loads versioned policies for cross-version comparisons.
