@@ -1,6 +1,8 @@
 # submission records, with public scores and the submission-nb - Version x and its descriptions
 
-| Submission and Description | public score | comments |
+current score is  based on 33% of the test data. The final results will be based on the other 67%.final score will be different.
+
+| Submission and Description | score | comments |
 | --- | ---: | --- |
 | submission-nb - Version 1 | 1.40815 | `submission-nb - Version 1.ipynb`; initial submission to check if it works |
 | submission-nb - Version 2 | 0.06701 | `submission-nb - Version 2.ipynb`; replaces V1's all-zero actions with a metadata-driven HVAC feedback controller: schedule-aware comfort bands, per-zone VAV damper/reheat modulation, per-AHU PID supply-temperature and pressure control, cooling economizer/recirculation logic, idle-equipment defaults, and heating-demand-based hot-water reset. Remaining limitations: fixed PID gains and AHU-level mean-zone error may miss conflicting zone demands; no full local simulator validation is documented. |
