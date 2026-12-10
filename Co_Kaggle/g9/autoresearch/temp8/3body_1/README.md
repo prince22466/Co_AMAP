@@ -47,3 +47,17 @@ python "$D/transport_gate.py" "$O/candidate/submission_14.csv" \
 ```
 
 The assembler checks complete groups and keeps only those beating the corresponding baseline side in all three parser paths. It preserves untouched coordinate text and does not create a submission file when no offer improves. The separate gate scores all 1,000 puzzle outcomes on identical submitted IDs for the exact CSV and both pandas float64 serialization paths. It fails on new rejections or a missed target. This reduces the risk from the earlier n=367 parse mismatch; it does not independently reproduce Kaggle's ingestion path or prove an official leaderboard result.
+
+### Submission 13 transport finding
+
+Exact decimals and pandas `float_precision="round_trip"` both scored **22.077132078057012**, with 559 accepted and no rejections. An independent pandas 2.2.3 default float64 parse and re-save rejected **219 groups** under local v20 and scored **24.193890630439306**. This is a stress case; Kaggle's current parser is not inferred from it. Do not re-save the source CSV in a general-purpose editor.
+
+To harden only the groups affected by a parser while keeping the original file:
+
+```sh
+python "$D/harden.py" "$B" "$O/baseline_transports/receipt.json" "$O/submission_13_hardened.csv"
+python "$D/transport_gate.py" "$O/submission_13_hardened.csv" \
+  --workers 8 --out "$O/hardened_transports"
+```
+
+This changes center spacing, not angles or side length of individual tiles. Always run the full gate on the newly written bytes. A robust baseline is not an improved packing score.
