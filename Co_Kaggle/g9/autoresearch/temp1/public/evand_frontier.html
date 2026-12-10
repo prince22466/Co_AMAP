@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Frontier · Square Packing Atlas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/site.css">
+<style>
+/* status colours: neutral framing.  match = neutral grey; behind = one hue (amber), shaded by gap / sqrt n;
+   claim-only = violet; grid = outline only */
+:root{--st-match:#A9B3B1;--st-b1:#F2E3C4;--st-b2:#E6C68A;--st-b3:#D19F4A;--st-b4:#A8731F;--st-b5:#6E4910;--st-claim:#7B5EA7;--tile-bg:#FFFFFF;--tile-edge:#131A1E}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--st-match:#5D6B70;--st-b1:#3B2E15;--st-b2:#64491B;--st-b3:#996C25;--st-b4:#CF9A45;--st-b5:#F1CE8C;--st-claim:#A68AD6;--tile-bg:#E9ECE8;--tile-edge:#0E1316}}
+:root[data-theme="dark"]{--st-match:#5D6B70;--st-b1:#3B2E15;--st-b2:#64491B;--st-b3:#996C25;--st-b4:#CF9A45;--st-b5:#F1CE8C;--st-claim:#A68AD6;--tile-bg:#E9ECE8;--tile-edge:#0E1316}
+html,body{height:100%}
+body{display:flex;flex-direction:column;overflow:hidden}
+.fbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:8px 16px;border-bottom:1px solid var(--rule);font-size:.88rem}
+.fbar h1{font-size:1.15rem}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:3px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:var(--surface);color:var(--muted);padding:3px 10px;font-size:.84rem}
+.seg button+button{border-left:1px solid var(--rule)}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+.fbar label{display:inline-flex;align-items:center;gap:6px}
+.fbar input{width:76px;padding:3px 6px;border:1px solid var(--rule);border-radius:3px;background:var(--paper);font-family:"IBM Plex Mono",monospace;font-size:.84rem}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;padding:2px 8px;background:var(--surface);color:var(--ink)}
+.chip[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.sw{width:12px;height:12px;border-radius:2px;flex:none;display:inline-block}
+.sw.grid{box-shadow:inset 0 0 0 1px var(--muted)}
+.ct{font-family:"IBM Plex Mono",monospace;color:var(--muted);font-size:.76rem}
+.scale{display:inline-flex;align-items:center;gap:4px;font-family:"IBM Plex Mono",monospace;font-size:.72rem;color:var(--muted)}
+.scale .sw{width:14px;height:10px}
+.fmain{display:grid;grid-template-columns:minmax(0,1fr) 380px;flex:1 1 auto;min-height:0}
+#stage{position:relative;min-width:0;min-height:0;overflow:hidden;cursor:grab}
+#stage.drag{cursor:grabbing}
+#c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hint{position:absolute;left:8px;bottom:6px;color:var(--muted);background:var(--paper);border-radius:3px;padding:1px 6px;font-size:.74rem;pointer-events:none;font-family:"IBM Plex Mono",monospace;opacity:.92}
+#status{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:1rem;pointer-events:none;text-align:center;padding:20px}
+#status.err{color:var(--red)}
+#status:empty{display:none}
+.fside{border-left:1px solid var(--rule);background:var(--surface);overflow-y:auto;min-width:0;padding:16px 18px;display:flex;flex-direction:column;gap:14px;font-size:.92rem}
+.fside h2{font-size:1.25rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fside h2 .ct{font-size:.8rem}
+.stag{font-family:"IBM Plex Mono",monospace;font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;background:var(--paper);color:var(--ink);border:1px solid var(--rule)}
+.big{width:100%;max-width:100%;aspect-ratio:1;height:auto;display:block;border-radius:2px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:.9rem;margin:0}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;font-family:"IBM Plex Mono",monospace;font-size:.84rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.note{font-size:.84rem;color:var(--muted)}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+.xbtn{font-family:"IBM Plex Mono",monospace;font-size:.8rem;padding:3px 9px;border:1px solid var(--accent);border-radius:3px;text-decoration:none;color:var(--accent)}
+.xbtn:hover{background:var(--accent);color:var(--paper)}
+.about{border-top:1px solid var(--rule);padding-top:12px;display:flex;flex-direction:column;gap:8px;font-size:.84rem;color:var(--muted)}
+.about b{color:var(--ink);font-weight:600}
+@media (max-width:900px){
+  body{overflow-x:hidden;overflow-y:auto;display:block;height:auto}
+  .fmain{display:flex;flex-direction:column}
+  #stage{height:min(68vh,100vw);min-height:300px}
+  .fside{border-left:none;border-top:1px solid var(--rule);min-width:0;overflow:visible}
+  #hint{display:none}
+}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="brand">Square Packing Atlas</span>
+  <nav><a href="index.html">Overview</a><a href="explore.html">Explore</a><a href="compare.html">Compare</a><a href="bounds.html">Bounds</a><a href="leaderboard.html">Leaderboard</a><a href="frontier.html" class="here">Frontier</a><a href="proofs.html">Proofs &amp; results</a><a href="problems.html">Open problems</a><a href="sources.html">Sources</a></nav>
+</div>
+<div class="fbar">
+  <h1>The frontier, <i>n</i> ≤ 1024</h1>
+  <span class="seg" id="mode" role="group" aria-label="Cell display"></span>
+  <label><i>n</i> <input id="go" type="number" min="2" max="1024" aria-label="Go to n" placeholder="go to"></label>
+  <span class="chips" id="legend" aria-label="Filter by status"></span>
+  <span class="scale" id="scale" title="Smaller side claimed: gap between the best public packing and the claimed side, divided by √n"></span>
+</div>
+<div class="fmain">
+  <div id="stage"><canvas id="c" aria-label="Triangle of n = 2 to 1024; each cell draws the best publicly available packing"></canvas><div id="status">Loading the frontier data…</div><div id="hint">scroll or pinch to zoom · drag to pan · click a cell · arrows move · 0 fits</div></div>
+  <div class="fside">
+    <div id="detail"></div>
+    <div class="about" id="about">
+      <p><b>What this is.</b> Every <i>n</i> from 2 to 1024 in the triangle of the overview (row <i>k</i> = ⌈√<i>n</i>⌉, right-aligned, so each column is one deficit <i>k</i>² − <i>n</i>; the cells right of the gap in each row are those where nothing better than the grid is known). Each cell draws the best <b>publicly available packing</b>: one whose coordinates anyone can download, from the <a href="https://jlevy.github.io/squares/">jlevy/squares</a> register, an issue there awaiting review, a repository linked from one, David Ellsworth's catalogue, or a public notebook in Kaggle's <a href="https://www.kaggle.com/competitions/squares-in-squares">Squares in Squares</a> competition.</p>
+      <p><b>Claimed side.</b> The smallest side reported for <i>n</i> in that competition's per-puzzle score list (<a href="https://www.kaggle.com/code/inversion/squares-in-squares-per-puzzle-leaderboard">this notebook</a>; team and date as listed there; <i>n</i> ≤ 1000). A claim comes without coordinates, so where it is smaller than every public packing the cell says so and draws the best public packing (or the grid).</p>
+      <p><b>Drawings</b> are display copies: each packing straightened and spread out where its squares are free, at the same side, stored in single precision. They are not the originals; the credit line names the public posting each packing is credited to and links to it where we can.</p>
+      <p id="asof"></p>
+    </div>
+  </div>
+</div>
+<script src="js/frontier.js"></script>
+</body>
+</html>

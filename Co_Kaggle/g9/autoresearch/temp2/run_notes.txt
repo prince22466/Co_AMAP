@@ -1,0 +1,635 @@
+Temp 2 packing search
+=====================
+
+Baseline and scoring
+--------------------
+
+The verified starting portfolio is submissions/submission_8.csv at
+22.078721631020564. The goal is strictly below 22.05. The portfolio hash,
+official score and individual verified sides are in the shared dated
+records under autoresearch/common/records/2026-12-07.
+
+The latest verified portfolio scores 22.078702196586846. Its CSV,
+v20 receipt and per-size side table are packaged under best/. The source
+verification remains under frontier_refresh/late_1207/after_sat/certified/.
+The remaining score gap to 22.05 is 0.028702196586845. The handoff report
+is in ../temp2_records.md.
+
+Each puzzle fixes n as an integer from 1 through 1000. Coordinates and
+angles determine L, the larger of the horizontal and vertical spans of
+the square corners. Its contribution is L/sqrt(n) - 1. Shortening a side
+by dL saves dL/sqrt(n). The formal partial derivative with respect to n
+at constant L is -L/(2*n^(3/2)). In the search, n stays fixed and L changes.
+
+The six pilot sizes had about 0.0032024 of combined opportunity at the
+record sides in the dated frontier snapshot. Sizes 801 through 1000
+contributed 0.016446 of reported opportunity. These are positive weighted
+side gaps calculated from the verified submission 8 table.
+
+Pilot
+-----
+
+Sizes 367, 738, 730, 794, 914 and 962 each get 128 seeded starts. The
+mutations shift, shear or turn nearby squares around a tilted tile. CUDA
+relaxes the starts first in a looser box, then at the target side. The CPU
+preserves several mutation families for refinement and checks any shorter
+candidate with official v20 before recording it. Output trials include
+GPU screening time, CPU refinement time, residual and certified gain.
+
+The run uses a private Kaggle notebook and a private input dataset. The
+archive allowlist includes the search, scorer, baseline and its verified
+sides. The original notebook template remains in autoresearch/common.
+The generated notebook and its exact run settings are in temp2/pilot.
+
+Kaggle CLI 2.2.5 created the private input from the dataset directory with
+--keep-tabular, then pushed the notebook with --accelerator NvidiaTeslaT4
+and --timeout 1200. Running the dataset creation from its own directory
+resolved a Windows resume-cache path error. The v1 pilot was queued
+without the competition attached. The updated metadata lists
+squares-in-squares alongside the private dataset. Version 1 was cancelled.
+Version 2 reached execution and failed at input discovery because Kaggle
+had unpacked the uploaded archive. Version 3 checks the extracted files
+against their expected SHA-256 values before loading the search code.
+Local checks also covered the baseline receipt, seed construction, the
+CUDA neighbor table and the CPU refinement path.
+
+Private notebook
+https://www.kaggle.com/code/prince22466/squares-in-squares-temp-2-pilot
+
+Private input dataset
+https://www.kaggle.com/datasets/prince22466/squares-in-squares-temp2-pilot-inputs
+
+Pilot results
+-------------
+
+Version 3 ran on two Tesla T4 devices and screened 768 starts in total.
+The median CUDA screening time per size was 1.64 seconds and the median
+CPU refinement time was 13.86 seconds. The CUDA and CPU phases took 2.38
+and 13.91 seconds for n=914, and 2.54 and 14.21 seconds for n=962. This
+batch produced zero certified improvements. The downloaded result, trial
+table and Kaggle worker log are under pilot/outputs-v3. The starting
+portfolio SHA-256 and the empty candidate CSV were checked locally.
+
+Large-n batch
+-------------
+
+The competition-attached follow-up uses 18 sizes from n=804 to 1000,
+256 starts per size across each of two rounds, and both T4s in parallel.
+It also starts from arrangements cropped from nearby larger packings or
+extended from the previous square size by an upright border. The board
+score is used only to set a search direction. A change must still pass
+the pinned v20 check. Kaggle status and output records are under large/.
+
+Both rounds completed on two Tesla T4s. The 36 puzzle rounds screened
+9,216 starts and produced no new certified layout. Median screening took
+5.08 seconds per puzzle round, with 13.92 seconds for ranking and CPU
+refinement. The best overlap penalty ranged from 1.39e-6 to 2.59e-5.
+The 144 initial donor layouts were also checked locally before numerical
+relaxation. All had sides at least as large as their reference groups.
+The verified large-n side table also showed no guaranteed improvements
+from taking a subset of a larger packing or replicating a smaller square
+packing into a 2-by-2 through 6-by-6 grid of copies.
+
+Private notebook
+https://www.kaggle.com/code/prince22466/squares-in-squares-temp-2-large
+
+Rigid-group batch
+-----------------
+
+A separate run applies rigid rotations and translations to connected
+groups of nearly aligned squares. Each move preserves the selected
+group's internal distances before the CUDA relaxation. Eight puzzle
+sizes from 804 through 1000 receive 384 starts each. Their seed pool also
+includes the previous-size donors when they fit close to the baseline.
+The inputs, run parameters, status log and outputs are under rigid/.
+
+Kaggle kept version 1 queued for more than 11 minutes. A readback of its
+remote metadata confirmed the Squares in Squares competition was attached,
+and the account still had GPU quota available. The same private notebook
+was pushed once more as version 2. Status checks pin the version number.
+At the 14:40 Warsaw-time check on December 7, versions 1 and 2 were both
+still queued. Neither has a scored output at that point.
+Both were still queued at the 15:11 check. A fresh private notebook using
+the same competition and dataset inputs was prepared under rigid/retry.
+Kaggle refused the push with "Maximum batch GPU session count of 2 reached."
+The two existing runs must be stopped through Kaggle's Active Events panel
+or leave the queue before another batch GPU slot can be used.
+Kaggle acknowledged both cancellations at 15:14 Warsaw time. It then
+accepted version 1 of the fresh rigid-group retry. The retry has the same
+competition, dataset, code and seed settings. Its status and captured
+outputs are under rigid/retry/.
+
+At 15:56 Warsaw time, the retry was still queued. A Kaggle API readback
+confirmed that version 1 is private, requests NvidiaTeslaT4, and lists
+both the squares-in-squares competition and the rigid input dataset.
+
+At the 16:27 Warsaw-time check, the retry was still queued and had no
+worker output. Further launches were paused at the user's request.
+Kaggle's public API requires a session ID to cancel the run and did
+not return one for this notebook version. Kaggle acknowledged the
+cancellation at the 16:35 Warsaw-time status check. The retry produced
+no experiment results.
+
+https://www.kaggle.com/code/prince22466/squares-in-squares-temp-2-rigid-retry
+
+Private notebook
+https://www.kaggle.com/code/prince22466/squares-in-squares-temp-2-rigid
+
+Side-length sweep
+-----------------
+
+This test varies the proposed contraction while keeping n fixed. The CUDA
+blocks search four box side lengths per puzzle, using 100, 25, 4 and 0.5
+percent of the original contraction. The CPU gets a finalist from each
+level. This tests whether the initial target was too small for an available
+improvement. The batch uses 256 starts each at n=804, 819, 901, 914, 962
+and 1000. Local integration checks verified the array of per-start targets
+and the four-level selection. The batch ran on two T4s. It screened 1,536
+starts across the six sizes and produced zero certified improvements. The
+median CUDA screen was 4.92 seconds per puzzle, with 14.05 seconds for CPU
+ranking and refinement. The result and worker log are under sweep/outputs.
+
+Private notebook
+https://www.kaggle.com/code/prince22466/squares-in-squares-temp-2-sweep
+
+Portfolio checks
+----------------
+
+The pilot, large-n and side-length sweep outputs were downloaded and
+checked against the starting CSV hash. Together they completed 11,520
+CUDA starts, including 11,008 at n greater than 800. Each recorded zero
+certified gains, leaving the verified score at 22.078721631020564.
+
+The public starter-kit and Certified Contact Atlas CSVs were also checked
+for shorter geometry on all 200 sizes from 801 through 1000. Both offered
+zero shorter groups for official replay.
+
+https://www.kaggle.com/datasets/alexchilton/squares-in-squares-starter-kit
+https://www.kaggle.com/datasets/qiuqiuh/squares-in-squares-certified-contact-atlas
+
+December 7 frontier refresh and layer recombination
+--------------------------------------------------
+
+Six coordinate CSVs from five updated public notebooks were screened
+against all verified reference sides. The screen found no side gain
+above 1e-8. Outputs, source logs and the per-file screen.csv are under
+frontier_refresh/. The screen also covers four previously downloaded
+portfolios, including the starter kit, Contact Atlas, Packing Atlas and
+Bank Merge, with zero gains above the same threshold.
+
+https://www.kaggle.com/code/areebbb/squares-in-squares-where-the-last-gaps-hide
+https://www.kaggle.com/code/avazaku/squares-in-squares-contact-residual-search
+https://www.kaggle.com/code/dennis6886/squares-in-squares-verified-packing-lab
+https://www.kaggle.com/code/kmmmvs/squares-public-merge-daily-261207
+https://www.kaggle.com/code/malyshevdanil/squares-in-squares-living-atlas-of-tight-packings
+
+The layer search uses the 80 highest reported side gaps weighted by
+1/sqrt(n), which together account for 0.025681 of the recorded gap.
+It crops nearby verified layouts in 8 symmetries and compares them at
+several wall alignments. Each chosen pair gives a bipartite graph of
+overlaps. Maximum matching determines the largest set of squares that
+can be kept from both layers at the fixed positions. The local C++
+run evaluated 229,071 pairs. No pair held enough squares to shorten a
+reference packing. The target sides and trial records are under
+layer_merge/. The candidate CSV contains only its header.
+
+Free-angle refinement and diagonal columns
+------------------------------------------
+
+The angle-release LP checked the same 80 high-gap sizes with both
+analytic wall supports active near zero tilt, allowing formerly upright
+squares to rotate. Its four trust regions ranged from 0.008 to 0.0004
+radians. It found no certified gain. Its logs are under angle_release/.
+
+The diagonal-column sweep tried 28 of the high-gap sizes. It placed
+upright squares on two wall-aligned grids separated by a staircase and
+greedily filled each tilted column at an independent offset. Testing
+the full upright grid against those columns with maximum matching
+produced no higher capacities. At the trial side lengths, the closest
+results were 331 squares for n=332 and 498 for n=499. This experiment
+draws on the published column-band design for n=269.
+
+https://github.com/jlevy/squares/issues/967
+
+A beam search on 11 near misses jointly chose tilted stacks and counted
+each displaced upright square only once. It did not raise any of the
+11 capacities above the first sweep. A further 48,000 deterministic
+samples per size changed the staircase slope and offset, band width,
+tilt, column phase and one axis-grid phase. This brought sizes 414 and
+456 to one square short, joining sizes 332 and 499. All four candidate
+CSVs under diagonal_columns/ have only their headers. The verified
+submission score is 22.078721631020564, with 0.028721631020564 remaining
+before it reaches 22.05.
+
+Sliding columns, insertion and two-strip constructions
+------------------------------------------------------
+
+Sliding the tilted columns independently left the capacities unchanged
+on all 11 diagonal near misses. The four layouts with one square
+missing are in diagonal_columns/insertion_seeds.csv, indexed by their
+actual square counts. For each of the four sizes, insertion_relax.py
+ranked candidate positions and angles by separating-axis overlap.
+It then repaired the whole packing with the native pressure solver at
+three successively smaller box sizes. Across 67 starts, the smallest
+remaining overlaps for sizes 332, 414, 456 and 499 were 0.01316,
+0.00764, 0.00689 and 0.00733. None qualified for certification.
+The per-start logs are in insertion_relax/trials.csv.
+
+The V-shaped sweep used oppositely tilted wings between three upright
+grid regions, with 480 samples for each of 28 sizes. Its best capacity
+was 15 squares short. The L-shaped sweep let the two tilted arms have
+different stack sizes and angles, with 480 samples at each of 36 sizes.
+Its best capacity was five squares short, at n=380, 421, 653 and 758.
+The trial sides, capacities and candidate headers are under
+diagonal_columns/. Daniil Ostashev's packing collection gives examples
+of V-shaped bands.
+
+https://github.com/dostashev/square-packing
+
+Family transfer
+---------------
+
+The GeiserX submission matched its publisher's SHA-256 for both the
+compressed and uncompressed files. Screening 1,000 sizes against the
+verified baseline found no shorter sides. The source and screen output
+are under frontier_refresh/geiserx/.
+
+The family search used GeiserX's Apache-2.0 implementation, which adds or
+removes an arm and grid border to move between related puzzle sizes.
+It recognized 125 donor layouts and ranked 170 predicted transfers.
+The local run tested the top 112 with a 12-second refinement budget per
+transfer and the optional force-based quench disabled. It obtained 99
+finite packings and no shorter sides. The closest was n=875 from
+n=936, still 0.000002428 above the verified side. The ranked plan,
+all trials and the candidate header are under family_transfer/baseline/.
+The original license and notice are in family_transfer/vendor/.
+
+https://github.com/GeiserX/squares-in-squares/blob/main/data/README.md
+https://github.com/GeiserX/squares-in-squares/blob/main/avenues/family.md
+
+Interior rectangular crops
+--------------------------
+
+The crop sweep searched all translations of each rectangular footprint
+from 3 by 3 through 16 by 16 on 139 density-ranked donor layouts. A
+sweep over square edges maintained the best crop count for each of 11
+fractional allowances from 0.50 to 0.998. The search kept the densest
+crop per footprint and allowance, breaking ties by occupied span. It
+joined one or two such crops along a staircase between two upright
+grids with a row or column of clearance between the crops. The sweep
+produced zero shorter compositions. The counts below are footprints
+that held more squares than their integer area.
+
+Allowance        0.50  0.60  0.66  0.70  0.75  0.79  0.83  0.87  0.93  0.97  0.998
+Dense footprints    0    20    41    62    84    84    84   100   196   196    196
+
+The sweep writes under interior_crops/. It used five donors per
+integer side width at most. Its crop counts agreed with exhaustive
+edge-pair enumeration on 40 synthetic layouts, and both joins passed
+collision checks on pairs of the five-square layout.
+
+SSH CPU pilot
+-------------
+
+The SSH container reports an Intel Xeon Platinum 8358P and 16 GiB RAM.
+Its cgroup CPU quota is eight core equivalents. A Python 3.12 virtual
+environment under /data passed a SciPy linear-programming smoke test.
+The pilot script in ssh/cpu_pilot.py also passed a local four-square test.
+
+The pilot is configured for eight starts on each of the eight rigid-batch
+sizes. Seven starts perturb groups of nearly aligned squares, while one
+starts from the reference layout. The CPU workers use the shared
+separating-axis LP and check shorter layouts with the pinned v20 scorer.
+
+After the user approved the transfer, a 157,962-byte archive carried the
+six verified layouts the pilot used, the full baseline side table and
+receipt, and the runner. Sizes 819 and 1000 used their grid fallbacks.
+The archive passed SHA-256 verification before extraction. It is under
+ssh/cpu_pilot_subset.zip with SHA-256
+d6c4022036b706de64e23d20b86e183cf0db01695c726627db1ccaccdd01bd0c.
+
+The eight-worker run finished 64 starts in 44.63 seconds of wall time,
+with a median of 19.52 seconds per puzzle. The verified score is
+22.078721631020564 and no size gained. The local check confirmed the
+baseline hash, all eight trial rows, and the candidate CSV header.
+The downloaded result and trial details are under ssh/output/.
+
+The remote run is under /data/squares-in-squares-temp2/cpu-pilot-20261207.
+It used Python 3.12.16 and the versions from the shared requirements file.
+
+Wider starts and remote FQ
+--------------------------
+
+The December 7 snapshot shows a weighted gap of 0.05070349 across
+1,000 recorded sizes. Its largest single team contribution is
+0.03288967 across 233 sizes. These are gaps to reported side lengths.
+
+To give a whole-layout optimizer a full square count, the diagonal
+search used boxes 0.030 and 0.065 side units wider than the reference.
+It tested 19 sizes per allowance and recovered 4 and 10 complete
+geometries, respectively. The pinned v20 scorer accepted all 14, with
+sides above their reference sides. Separately, corner refills left the
+four near misses one square short at their original target sides.
+The sides, scorer reports and seeds are under warm_columns/ and endcaps/.
+
+The SSH instance built Evan Daniel's FQ optimizer at commit
+06d9a4590005b3d9a75f71d902584cd2862e57b0 with Rust 1.91.1 and Zig
+0.15.2. The compiler setup is scoped to the experiment directory.
+FQ uses smooth separating-line constraints and an augmented Lagrangian
+before polishing. The four-square smoke test compressed a 2.05-side
+input to 2.000000000000752. The first job's input archive contained
+20 reference layouts and the 14 new starts. It passed SHA-256 checks
+for the archive and each input after the pinned metric notebook was
+added. The job tests the direct quench, a random perturbation and a
+rounded-square continuation on eight CPU workers.
+
+The first job recorded 102 starts. Of those, 78 returned a layout and
+24 hit the outer subprocess timeout before writing a result. There
+were no shorter sides. The best new construction was n=414. FQ
+compressed it by 0.06369221 side units, leaving it 0.00130778 above
+the reference. The downloaded results are under ssh/fq_first/.
+
+The follow-up selected 24 promising shell transfers from the earlier
+family sweep and rebuilt them with a 12-second sequential LP pass.
+It also used 13 reference layouts from repeated-side families. FQ
+attempted 111 starts with these inputs. It returned 30 layouts, with
+81 outer timeouts and no shorter sides. The rebuilt seeds are under
+family_transfer/fq_seeds/ and the remote trial table is under
+ssh/fq_second/.
+
+https://github.com/evand/square-packing/blob/06d9a4590005b3d9a75f71d902584cd2862e57b0/search/packer/src/fq.rs
+https://github.com/jlevy/squares/issues/967
+
+Score leverage across sizes
+---------------------------
+
+family_leverage.py projects each shorter reported side through L-shaped
+grid borders and square deletions. It ranks the starting sizes by
+incremental weighted gain, counting each destination only once.
+Matching the n=730 report at side 27.49847595 could improve five sizes
+through n=962. That would save 0.00137149 across the five, versus
+0.00049459 at n=730 alone. The greedy projection first crosses 22.05
+after matching 89 reported sides. The inputs are side-length reports
+and the projection has no coordinates to certify. The ranked gains
+and hypothetical cumulative scores are in family_leverage.csv.
+
+The first local splice search for n=730 considered 840 feasible-count
+seeds made by removing a row and column from a larger donor, or wider
+strips for farther donors. It ranked them by overlap and refined 16
+starts at a box just below the verified side. The smallest remaining
+overlap was 0.00489029. None improved the verified side. Parameters
+and results are under large_splice/.
+
+The shorter SSH polish selected one full-count splice from each of
+four donors for n=730, screening 285 cut placements per donor at
+the record side. It ran 12 FQ starts with face flips disabled and
+the polishing limit reduced. Nine returned layouts and three timed
+out. The best, from n=901, had side 27.52767525 against the verified
+27.51183913. The log is under ssh/fq_n730/ and the four starts are in
+large_splice/n730_fq.zip.
+
+Each of the three FQ jobs finished and wrote its trial table. Across
+225 starts, 117 returned layouts and 108 timed out. The downloaded
+candidate CSVs contain only their headers. The pinned v20 baseline
+receipt and side table still verify submission_8.csv at 22.078721631020564.
+
+Public refresh and searches around near misses
+----------------------------------------------
+
+A late December 7 check screened 12 public Kaggle CSVs, including a
+new version of the daily merge, the latest Living Atlas outputs and
+the Central Diamond notebook. Each contained 1,000 groups. None
+offered a side more than 1e-9 below the verified portfolio. The file
+lists and screening results are under frontier_refresh/late_1207/.
+The newer issues in the Squares Project registry concern lower bounds
+or verification of known values. Its latest coordinate release was
+already included in submission 8.
+
+https://www.kaggle.com/code/kmmmvs/squares-public-merge-daily-261207
+https://www.kaggle.com/code/malyshevdanil/squares-in-squares-living-atlas-of-tight-packings
+https://www.kaggle.com/code/jakiduy/squares-in-squares-v2-the-central-diamond
+https://github.com/jlevy/squares/issues/1135
+
+The aspect-ratio search widened one wall pair while narrowing the
+other, then returned to a square using the shared linear-programming
+solver. It ran 88 cycles on 10 reference layouts and the alternative
+for n=414. In 58 cycles the side spans differed by more than 0.01 at
+some point. The best recovered square for each cycle still exceeded
+the verified side. The five-square control reduced a stretched side
+from 2.73100628 to 2.70710682. Logs are under nearby_contacts/aspect/.
+
+The curved-band sweep sampled 145,600 layouts for n=295, 414, 456
+and 499 at seven allowances. The grid staircase followed a quadratic
+bend, with both grid phases and the band angle varied. The sweep
+found 63 complete layouts and retained 14 distinct starts, all
+accepted by v20 at their starting sides. For n=295 the smallest
+starting side was 17.71104292, 0.013 above the verified side. The
+largest count reached for n=414 was 413.
+
+The SSH follow-up quenched those 14 starts and the existing n=414
+near miss. It ran 60 starts in direct, kicked, rounded-square and
+shrink-hopping modes. The shorter polishing budget returned layouts
+for every start. No side improved. The best n=295 result was
+17.70710720 and the n=414 near miss stayed at 20.84197183. The seeds,
+scorer results and quench logs are under nearby_contacts/curved_survey/.
+
+The tile-relocation search chose 12 removals near active contacts in
+three layouts for n=295 and 414. It settled the remaining squares in a
+smaller box and tried 20 insertions at locations away from the vacated
+square. None passed the clearance filter. The best final overlap was
+0.00862472. The trials are under nearby_contacts/ejection/.
+
+Regional refills and contact exchanges
+--------------------------------------
+
+Two region sweeps each tested 26 starting layouts across 22 puzzle
+sizes. They chose boundaries where few upright tiles crossed, then
+filled one to four rectangular regions with independently shifted rows
+or columns. The second sweep moved wall-aligned groups inward, kept
+squares crossing region boundaries and refilled selected tilted strips.
+It raised the capacity in 16 of 26 paired trials. The largest increase
+was 29 squares for n=685, which remained 21 short. The four original
+near misses stayed one square short, including at allowances of 0.010
+and 0.030 above their verified sides. A 3 by 3 control recovered its
+missing square and passed the collision check.
+
+The insertion fit moved and turned the proposed missing square while
+holding its neighbors fixed. It exported four starting positions at
+each of the four near misses. FQ returned all 48 layouts across direct,
+rounded-square and variable-aspect modes. The closest result, n=414,
+had side 20.84666769 compared with the verified 20.84066405. A separate
+pass let the unit squares temporarily vary their aspect ratios at
+fixed area and then restored squares on 33 reference layouts. It
+returned 32 layouts and hit one subprocess timeout. Neither pass
+found a shorter side. The output is under regions/refill_fq/ and
+regions/baseline_soft_fq/.
+
+The contact-patch search used the four fitted insertion sites per
+size, with three radii per site. It kept the outside squares fixed
+and generated positions on several lattice phases and along nearby
+square faces. Controls recovered a missing square with one, two or
+three neighbors repositioned. Exact exchanges through three removals
+found no valid addition in the 48 sampled patches. In the broader
+integer model, 45 patches hit the 3.5-second solver limit and three
+were infeasible for the generated sites. The solver returned no new
+layout. Results are under regions/contact_patch/ and
+regions/contact_triple_exchange/.
+
+SAT search on local patches and tilted strips
+----------------------------------------------
+
+PySAT used a disjoint cover of mutually incompatible sites to count
+occupied regions. Conflicting square pairs still had explicit clauses.
+It agreed with exhaustive enumeration on 32 small tests. On the same
+48 pools and the same 3.5-second solver limit, it resolved all 48.
+Twenty pools had too few regions in their cover and 28 were ruled out
+by the SAT solver. These results apply to the generated sites.
+
+The next 48 runs added finite sites from intersections of two
+square-contact boundaries or a boundary and a wall. A two-face control
+recovered the prescribed contact point. The expanded pools kept up to
+2,500 sites each. Eight were ruled out by the cover, and 40 were
+infeasible in SAT. None fit the extra square. The pinned Windows
+PySAT dependency and the trial tables are under regions/.
+
+The wider SAT runs reopened whole tilted strips with neighboring
+uprights. Candidate positions came from several lattice phases,
+analytic contact intersections and transformed donor layouts. With
+up to 4,800 sites, 23 of 24 runs hit the solver limit and one was
+infeasible. A second batch allowed at most nine original placements
+to move and tested eight strips with up to 3,200 sites. Six were
+infeasible and two hit the limit. Neither batch found a candidate.
+
+For n=632 and 730, the donor search tried six individual removals
+and six pairs at each size. None reached a side 0.004 below its
+reference. A focused repeat with square 106 removed gave a 729-square
+donor at 27.50842779, compared with the full 730-square reference of
+27.51183913. At that family, twelve local patch models and four
+bounded strip models exhausted their generated sites without fitting
+the remaining square. Seven continuous reinsertion starts tried the
+vacated slot and nearby placements. The shortest full layout had side
+27.51857769. See regions/n730_near_sat/ for the geometry and trial tables.
+
+https://pysathq.github.io/docs/html/api/card.html
+https://pysathq.github.io/docs/html/api/solvers.html
+
+Verified improvement at n=864
+----------------------------
+
+The public Boxed In output released on December 7 at 19:48 UTC offered
+one shorter group. The pinned v20 scorer accepted its n=864 layout at
+side 29.84840685271659, down from 29.848978106069126. The gain was
+0.000019434433717 on the full portfolio. The public Central Diamond
+refresh offered zero shorter groups against the same reference.
+
+The crop-and-fill sweep at depth two found no improvements using the
+new baseline. The family transfer reader found no paired flush stacks
+on adjacent walls. Twelve reinsertion starts from the new geometry
+did not return a valid layout for n=865 at the tested margin. Eight
+single removals and compression attempts all gave side 29.84840757
+for n=863, above its verified 29.83594703. The screening table, exact
+delta and transfer trials are under frontier_refresh/late_1207/after_sat/.
+
+https://www.kaggle.com/code/jazivxt/boxed-in-sub
+
+Rectangular compositions
+------------------------
+
+rectangle_composition.cpp cropped the four corners of each verified
+donor and indexed both orientations of each rectangle. A dynamic
+program chose straight cuts in either direction. A second search
+considered four rectangles around a central rectangle, including
+unequal cuts and asymmetric shifts. The five-square crop and
+four-piece join passed the geometric control.
+
+Trials tested all 999 sizes above n=1 at cut spacings of 1/24 and
+1/48 unit. The finer table stored 694,377 rectangle dimensions with
+capacity above their integer grid. An additional pass tried cuts
+aligned with either wall's grid at all 441 distinct box widths.
+Every capacity matched the prior sweep. Across the three
+sweeps, none fit the required count below the verified side.
+
+The holdout pass removed 48 high-gap target sizes from the donor pool
+and allowed a larger box. It reconstructed all 48 target counts. The
+pinned v20 scorer accepted every geometry, and 43 were within 0.025
+side units of their reference. The four-step dual-simplex refinement
+shortened four starts and kept every result above the verified sides.
+Native overlap repair tested 24 seeds twice, with and without a shear. Its
+best n=730 result was 0.00175832 above the verified side, down from
+0.00897153 above it before repair. The SSH host closed the connection
+during authentication, so these runs used the local CPU.
+
+An interior-point repeat on the same 48 layouts shortened four seeds
+and gave zero certified portfolio gains. Its median time per puzzle was
+11.21 seconds compared with 12.49 for dual simplex under the same
+per-step limit. The focused n=730 replay used two overlap repairs and
+five sequential LP steps. V20 accepted the resulting side 27.51319686,
+0.00135773 above the portfolio side. Inputs, the replay script, the
+verified n=730 seed and trial tables are under rectangle_composition/.
+
+https://github.com/dostashev/square-packing#compositions-and-a-cut-out-175-232-264-176-204-303-129
+
+Separating-face changes
+-----------------------
+
+contact_switch.py used fixed-angle linear constraints. It gave up to
+24 near-corner contacts a choice of two separating faces, prioritized by
+the linear program's dual weights and the separation along each face.
+The mixed-integer solver matched all 24 exhaustive four-square controls
+and shortened 15 of their fixed-face solutions.
+
+The competition run covered 45 starts at 22 sizes. The solver returned
+geometries in all 45 and reached its time limit on six. It switched
+faces on 28 starts, with one shorter side relative to the fixed-face
+solution at n=738. That side was still above its verified reference.
+The linear pass on the alternate n=730 seed reached 27.51312711.
+No side cleared the portfolio. Results are under contact_switch/first/.
+
+https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.milp.html
+
+Cropping packings above the competition limit
+---------------------------------------------
+
+The source archive supplied 169 distinct certificate lengths, with
+donor counts from 1,025 through 1,568. The importer matched both
+published SHA-256 indexes and checked the rational headers before
+decoding poses. Source links and credits are in large_donors/sources.csv.
+
+The search swept every translated square window at the reference side
+minus clearance, in the published orientation and up to two dominant
+tilted orientations. The shared sweep matched 80 exhaustive controls
+and reproduced the old interior-crop outputs in a regression test.
+Across 225,408 width and orientation trials covering 999 sizes, every
+crop held fewer squares than its target. The rectangle composition
+table grew from 694,377 to 708,251 dimensions above grid capacity,
+and all tested square capacities matched the earlier sweep.
+
+Seventeen densest crops above n=500 held one square fewer than their
+targets and exceeded the upright-grid count. They supplied 160
+reinsertion starts. One repaired a complete packing, at n=687, with
+side 26.75940181 against the verified 26.70945603. A convex-hull
+rotation pass on the current portfolio and 66 alternate layouts also
+found zero shorter sides. A finer pre-crop rotation sweep added 109,956
+width and orientation trials on the same 17 targets, with every maximum
+count matching the original sweep. Trials and partial seeds are under
+large_donors/.
+
+https://github.com/Mishapolk/square-packing-records/tree/b637e6cf59c23781c813e8442bfdccb5aa5f3954
+
+At 21:35 Warsaw time, Kaggle still reported the public Living Atlas
+run started at 20:28 UTC as running. The downloadable listing still
+showed the earlier checked output. The public notebook updates are
+listed in contact_switch/kernels_after_trials.csv.
+
+https://www.kaggle.com/code/malyshevdanil/squares-in-squares-living-atlas-of-tight-packings
+
+Tools used
+----------
+
+The local Python packager used nbformat to generate the notebook and
+zipfile and hashlib to package and pin its inputs. Kaggle CLI 2.2.5 created
+the private input datasets, pushed notebook versions, checked status and
+downloaded trial outputs. On Kaggle, CuPy compiled and launched the CUDA
+kernel, g++ built the CPU overlap-gradient library, and SciPy refined the
+poses. The pinned v20 scorer checked accepted groups against the baseline.
+Each run's metadata and parameters sit next to its status and result files.

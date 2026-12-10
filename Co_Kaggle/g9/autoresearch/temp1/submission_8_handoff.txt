@@ -1,0 +1,103 @@
+Submission 8 handoff
+====================
+
+Status at pause
+---------------
+
+The requested snapshot is submissions/submission_8.csv. The official v20
+local score is 22.078721631020564. It improves on submission 7 by about
+0.00000607 and is 0.028721631020564 above 22.05. The goal is paused.
+
+This file is the canonical copy of the replay's refresh_candidate.csv. It contains
+298,788 coordinate rows for 559 accepted groups. The official evaluator
+uses the prescribed grid fallback for the remaining 441 sizes.
+
+SHA-256
+c1a881dd7271998be3c4121250e167f545fe86f17809cc8daa65918bdacb1eb1
+
+Methodology
+-----------
+
+1. Establish an exact baseline. Preserve the decimal text in every CSV and
+   run the pinned v20 metric on the complete group portfolio. The full run
+   on benchmark_merge.csv scored 22.078721791898563. For later merges,
+   certify each changed group with the same evaluator and confirm that all
+   other groups match that full baseline. The metric's additive score
+   makes the changed-group replay sufficient to recover the total.
+   See score_official.py, certify_deltas.py and refresh_candidate.json.
+
+2. Compare portfolios by puzzle size. Compute the width and height from
+   actual square corners, use the larger span as a fast geometric filter,
+   and certify only groups with a shorter side. Size 926 came from the
+   Hopper Records union. Eight groups came from Evan Daniel's original
+   rational certificates after checking the published SHA-256 values.
+   The converted centers were slightly dilated to protect against
+   angle and coordinate rounding. The earlier CPU-refined n=637 group
+   also remains in this CSV. refresh_candidate_deltas.csv records the
+   individual verification decisions.
+
+   https://www.kaggle.com/datasets/goodpjw2008/squares-in-squares-union-register-packings
+   https://github.com/jlevy/squares/issues/1135
+
+3. Rank opportunities by their possible effect on the total. For each n,
+   use (current side - recorded side) / sqrt(n). The top 25 recorded gaps
+   total about 0.01106. In the frontier snapshot, matching the top 94
+   individual records would just cover the remaining 0.02872. A recorded
+   side is a target length. A merge requires the actual coordinates.
+   See frontier_targets.csv and frontier_families.txt.
+
+4. Search across both different arrangements and local refinements.
+   Experiments perturbed load-bearing contacts, transferred placements from
+   neighboring puzzle sizes, changed local arrangements with integer
+   programming, rotated and cropped larger layouts, assembled rectangular
+   crops and merged diagonal layout pairs. The December 7 GPU runs screened
+   3,092 starting layouts across 24 sizes. The local integer solver tried
+   378 patches. The rotation and crop search checked 4,185,706 cases.
+   None of those searches improved the final portfolio. For the paired
+   rectangles, the full scan and the shared-top-rows variant across 44
+   sizes also produced no wins. At pause, the distinct-pair diagonal pass
+   had logged 16,542,288 checks through band 25 with zero gain. The
+   same-donor pass completed 62,336 checks with zero gain.
+
+GPU results
+-----------
+
+Each OpenCL work group relaxes one starting layout. The integrated Intel
+Iris Graphics 540 can screen many starts in parallel and send the most
+promising layouts to double-precision CPU refinement and exact scoring.
+
+For two matched 40-seed batches, CPU and GPU screening medians were
+3.908 s and 0.816 s for n=367, and 6.188 s and 2.801 s for n=738. The
+screening speedups were 4.79x and 2.21x under the concurrent search load.
+Adding seed setup, screening medians and one CPU refinement per device
+gives estimated whole-search speedups of 1.40x and 1.19x. The tested GPU
+batches found zero certified gains. The timing details and individual
+trials are in contact_release_benchmark.json and opencl_benchmark.json.
+
+What to do when resuming
+------------------------
+
+1. Use submission_8.csv as the reference portfolio. Refresh public
+   coordinate sources and run an exact delta replay for each real offer.
+   The latest downloaded Jinusun and Packing Atlas files had no geometric
+   offers below this candidate. The starter-kit and Certified Contact Atlas
+   downloads were interrupted at the pause and remain unchecked.
+
+2. Develop new arrangements for the high-gap families before scaling the
+   search. Begin with the k^2+1 family at n=730, 785 and 962, and the
+   two-band family at n=794, 914 and 976. Keep several distinct contact
+   arrangements for each size. Test whether a changed band junction or
+   end can transfer to the next grid size, then check its exact score
+   contribution. Use n=367, 491 and 738 as additional benchmarks with
+   substantial measured gaps.
+
+3. Compare each new generator by certified score gain per unit of time.
+   First screen a small batch on GPU. Send the most promising distinct
+   arrangements to the CPU, and grow the run after it yields repeatable
+   gains. Broad local perturbations and the diagonal pair sweep are lower
+   priority given their measured results.
+
+4. Certify the merged coordinate text with official v20 after each round.
+   Retain the winning layouts, source attribution and score proof together
+   so the cumulative effect across sizes remains reproducible. The target
+   for a qualifying portfolio is strictly below 22.05.
