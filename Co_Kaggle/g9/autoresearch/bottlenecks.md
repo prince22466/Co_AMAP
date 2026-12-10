@@ -1,3 +1,22 @@
+#  bottlenecks according to pusblished_scores(competition_material\pusblished_scores.txt) and submission_11.csv
+
+The table ranks the ten largest potential v20 score savings across the 498 sizes in the published snapshot. Savings are `(Submission 11 side - published side) / sqrt(n)`, using the grid fallback for omitted sizes. The local v20 evaluator verified the two layouts that changed from Submission 9 (`n=367` and `n=491`). Both match their published sides to the displayed precision. [Published scores](../competition_material/pusblished_scores.txt) ? [Submission 11](../submissions/submission_11.csv) ? [Submission 9 verified sides](common/records/2026-12-09/submission_9_verified_sides.csv)
+
+| Rank | n | Submission 11 side | Published side | Side gap | Score saved if matched |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 738 | 27.673041202482 | 27.656970073001 | 0.016071129 | 0.000591586 |
+| 2 | 456 | 21.846667192844 | 21.834217586871 | 0.012449606 | 0.000583006 |
+| 3 | 794 | 28.681107141181 | 28.666983266916 | 0.014123874 | 0.000501238 |
+| 4 | 730 | 27.511839134057 | 27.498475949651 | 0.013363184 | 0.000494594 |
+| 5 | 499 | 22.827001016389 | 22.816226263848 | 0.010774753 | 0.000482344 |
+| 6 | 371 | 19.776303382599 | 19.767032594710 | 0.009270788 | 0.000481315 |
+| 7 | 962 | 31.503430152601 | 31.489390421201 | 0.014039731 | 0.000452659 |
+| 8 | 914 | 30.724353120421 | 30.710783972941 | 0.013569147 | 0.000448828 |
+| 9 | 414 | 20.840664048104 | 20.831865428326 | 0.008798620 | 0.000432429 |
+| 10 | 332 | 18.739455512057 | 18.731707317077 | 0.007748195 | 0.000425237 |
+
+Matching all ten published sides would save **0.004893236** points and reduce the locally verified v20 score from **22.077289362** to about **22.072396126**. [Kaggle score log](../submissions/submissions.txt)
+
 #  bottlenecks according to pusblished_scores(competition_material\pusblished_scores.txt) and submission_10.csv
 
 The table ranks the ten sizes with the largest potential v20 score savings among the 498 sizes in the published snapshot, using the local decimal-file verification of Submission 10. The saving is `(Submission 10 side − published side) / √n`, using the grid fallback for sizes omitted from the submission. [Published scores](../competition_material/pusblished_scores.txt) · [Submission 10](../submissions/submission_10.csv) · [Local v20 verified sides](common/records/2026-12-09/submission_10_verified_sides.csv)
