@@ -61,3 +61,18 @@ python "$D/transport_gate.py" "$O/submission_13_hardened.csv" \
 ```
 
 This changes center spacing, not angles or side length of individual tiles. Always run the full gate on the newly written bytes. A robust baseline is not an improved packing score.
+
+The whole-file hardening replay cleared **all 219** stress-test rejections:
+all three paths accept 559 submitted puzzles. The exact local score is
+**22.077132099479464**, only **0.000000021422452 worse** than the unmodified
+exact CSV. The hardened file is reproducible with the command above and is not
+a score-improving Submission 14. See [the final bytes receipt](hardened_transports.json).
+
+### n=730 row exchange
+
+Ran the existing common row-exchange implementation in quick mode on the
+Submission 13 n=730 group and the Temp 2
+`rectangle_composition/n730_refined_seed.csv` alternate. The strict box at
+27.49847494965139 topped out at 694 tiles. Full 730-tile outputs occurred only
+in the wider box; the best geometric estimate (27.5118392666) did not beat the
+current 27.5118391341. The trial CSV records all six seed/box combinations.
