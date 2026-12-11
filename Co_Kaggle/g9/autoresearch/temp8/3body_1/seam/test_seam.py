@@ -1,0 +1,34 @@
+"""Small controls for geometry, SAT cardinality, and exact final validation."""
+import itertools
+import unittest
+import numpy as np
+from pilot import center, margin, solve
+from refit import checks, refit
+
+GRID=np.array([[.5,.5,0],[.5,1.5,0],[1.5,.5,0],[1.5,1.5,0]])
+
+class TestSeam(unittest.TestCase):
+    def test_exact_refit(self):
+        side,fitted=refit(center(GRID,2.1),2.1,.10)
+        self.assertAlmostEqual(side,2.,places=6)
+        for record in checks(fitted).values():
+            self.assertEqual(record["reason"],"ok")
+            self.assertAlmostEqual(float(record["side"]),2.,places=6)
+
+    def test_sat_matches_enumeration(self):
+        rng=np.random.default_rng(832)
+        for slack in (0.,.08,.24):
+            for _ in range(12):
+                p=rng.uniform(0,2,(8,3))
+                graph=set()
+                for i,j in itertools.combinations(range(len(p)),2):
+                    if margin(p[i:i+1],p[j:j+1])[0] < -slack-2e-8:
+                        graph.add((i,j))
+                best=max(k for k in range(1,len(p)+1)
+                         if any(all(e not in graph for e in itertools.combinations(s,2))
+                                for s in itertools.combinations(range(len(p)),k)))
+                self.assertEqual(solve(p,best,.5,slack,p,"sat")[0],0)
+                self.assertEqual(solve(p,best+1,.5,slack,p,"sat")[0],2)
+
+if __name__=="__main__":
+    unittest.main()
