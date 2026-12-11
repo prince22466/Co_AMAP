@@ -64,3 +64,33 @@ OPENBLAS_NUM_THREADS=1 python -m autoresearch.temp8.dotty_1.n318_campaign.opaque
 ```
 
 These checks do not change the pinned score or produce a Kaggle offer.
+
+## Extension: arbitrary rigid module bearings
+
+`opaque_rotations.py` removes the quarter-turn restriction on each module
+independently. The bounding rectangles must still be **axis-aligned and
+noninterleaving** in the final container. Freely rotating a loose unit
+cannot help within this representation: its AABB contains an upright unit.
+
+The extension takes corners inset by 4×10⁻⁸ and rounds them to interior
+rational points, checking coordinate error with outward intervals. A
+floating-point hull selects a subset only; selection errors could weaken
+but not invalidate the span lower bound. Let each angular cell be bounded
+by two rational unit rays parameterized by `t=k/den`,
+`(cos θ,sin θ)=((1−t²)/(1+t²),2t/(1+t²))`. The point pair winning
+at either endpoint can witness a span on the whole cell. Its projection
+cannot drop below the smaller endpoint projection when both are positive
+(cosine concavity on the positive half-cycle). Taking the better of these
+bounds for each dimension gives conservative quantized width/height
+pairs for all angles, not just for the tested rays. Both orientations are
+included, covering the quadrant swap. All projection arithmetic on
+the rational hull points is integer arithmetic with overflow guards.
+
+Angle nets with 512 and 1,024 cells each independently gave **308 below
+18 and 307 at 17.9844** at both width scales (1/100 and 1/1000).
+Each result also passed the independent scalar knapsack recurrence.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m autoresearch.temp8.dotty_1.n318_campaign.opaque_rotations \
+  submissions/submission_13.csv <baseline-scoring-output>/submission_details.csv --den 1024
+```
