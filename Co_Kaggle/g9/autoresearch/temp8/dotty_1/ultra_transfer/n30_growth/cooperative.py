@@ -198,7 +198,7 @@ def gradient():
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('model',choices=['control','planted','windowed','n30']);ap.add_argument('out',type=Path);ap.add_argument('--L',type=float);ap.add_argument('--N',type=int,default=24);ap.add_argument('--trials',type=int,default=9);ap.add_argument('--budget',type=int,default=5800)
  ap.add_argument('--baseline',type=Path,default=Path('submissions/submission_13.csv'))
- ap.add_argument('--baseline',type=Path,default=Path('submission_13.csv'));ap.add_argument('--arms',default='direct,growth,transport');ap.add_argument('--squeeze-to',type=float);a=ap.parse_args();L=a.L or (3.78 if a.model!='n30' else 5.995);digest=None
+ ap.add_argument('--arms',default='direct,growth,transport');ap.add_argument('--squeeze-to',type=float);a=ap.parse_args();L=a.L or (3.78 if a.model!='n30' else 5.995);digest=None
  if a.model=='control':donor=np.array([(i,j,0.) for i in range(3) for j in range(3)])
  elif a.model in ('planted','windowed'):
   r=2+2**-.5
