@@ -86,3 +86,22 @@ python -m autoresearch.temp8.dotty_1.n190_campaign.audit_refill submissions/subm
 ```
 
 The large archived primary receipt is gzip compressed in the branch.
+
+### Continuous strict-width extension
+
+The count caps also hold over the whole strict range L<14 for the centered
+cores, not just at a discrete near-grid width. For L≤13.99995, center the
+smaller box in the 13.99995 box; the allowed core displacements stay
+unchanged. For L in [13.99995,14), keep each grid's allocation of gap deficit
+and let the deficit be 14−L. Every line moves by at most 5×10⁻⁵, and the
+center reference moves by at most 2.5×10⁻⁵ in each component. Erode the
+inner obstacle further by 2√2 times the sum of those two coordinate
+bounds (with guard) and use 14 as the larger residual line-length
+capacity. The same compact cuts still yield 187/181/183/186/188 under the
+widest halo. Strict gaps below one hold at every L<14. The archived span
+cuts pass the same independent interval audit.
+
+```sh
+python -m autoresearch.temp8.dotty_1.n190_campaign.guarded_refill submissions/submission_13.csv --top-band > refill_top_band.json
+python -m autoresearch.temp8.dotty_1.n190_campaign.audit_refill submissions/submission_13.csv refill_top_band.json
+```

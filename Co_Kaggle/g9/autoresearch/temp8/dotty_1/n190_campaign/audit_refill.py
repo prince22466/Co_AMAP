@@ -8,7 +8,7 @@ from autoresearch.common.score_official import file_hash
 from autoresearch.common import metric_v20 as v20
 from ..n318_campaign.projection import PIN
 
-def audit(groups_,entry):
+def audit(groups_,entry,upper=None):
     X,Y=entry['best']['strikes']
     z=entry['best']; R=np.asarray(z['mask_left'],bool); C=np.asarray(z['mask_right'],bool)
     I=v20.mpmath.iv; zero=I.mpf(0); L=I.mpf(str(entry['L'])); half=I.mpf(repr(entry['side']))*.5
@@ -37,7 +37,7 @@ def audit(groups_,entry):
         for axis,ll,mask in ((0,A,~R),(1,B,C)):
             for t,keep in zip(ll,mask):
                 if not keep:continue
-                q=(L-mass(t,axis)).b._mpi_[1]
+                q=((L if upper is None else I.mpf(repr(upper)))-mass(t,axis)).b._mpi_[1]
                 cap+=v20.mpmath.libmp.to_int(q,'f')
         for q,p in itertools.product(itertools.compress(A,R),itertools.compress(B,~C)):
             for x,y,s,t in tiles:
@@ -59,6 +59,6 @@ def main():
         P=np.array(p,float);x,y,X,Y=bounds(P);P[:,:2]-=[(x+X)/2,(y+Y)/2]
         t=np.abs((P[:,2]+np.pi/4)%(np.pi/2)-np.pi/4)
         D[n]=P[t>np.deg2rad(.1)]
-    out=[audit(D,e) for e in r['results']]
+    out=[audit(D,e,r.get('cap_chord_at')) for e in r['results']]
     print(json.dumps(dict(receipt_sha256=file_hash(z.receipt),audited=out),indent=2))
 if __name__=="__main__":main()

@@ -15,10 +15,10 @@ def chord(P,X,axis,side):
     return np.minimum(np.maximum(0,(h[None,:]-np.abs(X[:,None]-P[:,axis][None,:]))/(c*s)[None,:]),
                           (side/np.maximum(c,s))[None,:]).sum(axis=1)
 
-def supply(P,X,Y,L,side):
+def supply(P,X,Y,L,side,ceiling=None):
     # Band width floors favorable to candidate; any axis square requires one
     # interior crossing on each coordinate axis since each line gap is <1.
-    cx,cy=[np.floor(L-chord(P,Q,ax,side)+2e-6).astype(int) for ax,Q in enumerate((X,Y))]
+    cx,cy=[np.floor((L if ceiling is None else ceiling)-chord(P,Q,ax,side)+2e-6).astype(int) for ax,Q in enumerate((X,Y))]
     d=np.array(list(itertools.product(X,Y)))[:,None,:]-P[None,:,:2]
     c,s=np.cos(P[:,2]),np.sin(P[:,2])
     local=np.maximum(abs(d[:,:,0]*c+d[:,:,1]*s),abs(-d[:,:,0]*s+d[:,:,1]*c))
@@ -52,7 +52,7 @@ def phase(L,shift,direction):
     return d[:-1]
 
 def main():
-    a=ArgumentParser(description=__doc__);a.add_argument("baseline",type=Path);z=a.parse_args()
+    a=ArgumentParser(description=__doc__);a.add_argument("baseline",type=Path);a.add_argument("--top-band",action="store_true");z=a.parse_args()
     assert file_hash(z.baseline)==PIN
     rr=[]
     for n,p in groups(z.baseline):
@@ -62,7 +62,7 @@ def main():
         P[:,:2]-=[(x+X)/2,(y+Y)/2]
         t=np.abs((P[:,2]+np.pi/4)%(np.pi/2)-np.pi/4)
         P=P[t>np.deg2rad(.1)]
-        for L in (13.99995,13.992):
+        for L in ((13.99995,) if z.top_band else (13.99995,13.992)):
             own=P.copy()
             own[:,:2]+=L/2
             bank=[phase(L,k,f) for k,f in itertools.product((.01,.25,.5,.75,.99),('left','middle','ramp'))]
@@ -70,9 +70,11 @@ def main():
                 # projection of old inner half-side into ANY new axis is
                 # at most side/2 * (1+e), center uncertainty adds sqrt(2)d.
                 side=(1-2*math.sqrt(2)*d)/(1+e)-5e-8
-                tests=[supply(own,X,Y,L,side) for X,Y in itertools.product(bank,repeat=2)]
+                if z.top_band:
+                    side-=2*math.sqrt(2)*.000075+1e-8
+                tests=[supply(own,X,Y,L,side,ceiling=14. if z.top_band else None) for X,Y in itertools.product(bank,repeat=2)]
                 r=min(tests,key=lambda x:x['cap'])
                 rr.append(dict(donor=n,L=L,retained=len(own),centre_each=d,angle_rad=e,side=side,
                                tested=len(tests),count_upper=len(own)+r['cap'],best=r))
-    print(json.dumps(dict(baseline_sha256=PIN,scope="Require retention of every listed donor tile above folded .1 degree, centered as declared, with bounded independent motions. Every other tile upright and arbitrarily placed. No bound on unrelated or all-tilted alternatives.",results=rr),indent=2))
+    print(json.dumps(dict(**({'cap_chord_at':14.,'valid_interval':'[13.99995,14)'} if z.top_band else {}),baseline_sha256=PIN,scope="Require retention of every listed donor tile above folded .1 degree, centered as declared, with bounded independent motions. Every other tile upright and arbitrarily placed. No bound on unrelated or all-tilted alternatives.",results=rr),indent=2))
 if __name__=="__main__":main()
