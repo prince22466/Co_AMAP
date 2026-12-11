@@ -1,5 +1,6 @@
 """Screen interlocking two-donor placements by continuous relative translation."""
 import argparse
+import ctypes as C
 import hashlib
 import json
 import math
@@ -9,10 +10,47 @@ import numpy as np
 from autoresearch.common.geometry import groups, grid_side, save_candidates
 from autoresearch.common.score_official import verify
 from .caliper_audit import turn
-from .insert_configuration import Overlay, rectangles, fixed_vertices
+from .insert_configuration import Overlay, rectangles, fixed_vertices, ring
 from .vacancy_relax import check, repair_uniform
 
 PAD=2e-7
+class ChunkedOverlay(Overlay):
+    def find(self,rings,domain):
+        # Difference distributes over successive blocker batches. Stop as
+        # soon as no translation remains, before unioning all pair obstacles.
+        free=self.decode("POLYGON("+ring(domain)+")")
+        h=self.h
+        try:
+            for start in range(0,len(rings),144):
+                poly=self.decode("MULTIPOLYGON("+",".join("("+ring(x)+")" for x in rings[start:start+144])+")")
+                covered=self.union(h,poly)
+                self.free(h,poly)
+                if not covered:
+                    raise RuntimeError("overlay union failed")
+                nxt=self.difference(h,free,covered)
+                self.free(h,covered)
+                if not nxt:
+                    raise RuntimeError("overlay difference failed")
+                self.free(h,free)
+                free=nxt
+                status=self.empty(h,free)
+                if status==1:
+                    return None
+                if status!=0:
+                    raise RuntimeError("invalid empty predicate")
+            p=self.point(h,free)
+            if not p:
+                raise RuntimeError("expected witness point")
+            try:
+                x,y=C.c_double(),C.c_double()
+                if self.x(h,p,C.byref(x))!=1 or self.y(h,p,C.byref(y))!=1:
+                    raise RuntimeError("expected point coordinates")
+                return x.value,y.value
+            finally:
+                self.free(h,p)
+        finally:
+            self.free(h,free)
+
 BEARINGS=np.pi/180*np.array([0,22.5,-22.5,45,90,135,180,270])
 
 def span(p):
@@ -34,7 +72,7 @@ def obstacles(A,B,lo,hi):
     hB=.5*(abs(np.cos(B[:,2]))+abs(np.sin(B[:,2])))
     hw=hA[:,None]+hB+PAD
     nearby=np.all((shift+hw[...,None]>=lo)&(shift-hw[...,None]<=hi),axis=2)
-    i,j=np.where(nearby)
+    j,i=np.where(nearby.T)
     if not len(i):
         return []
     turns=(np.pi/2)*np.arange(4)
@@ -42,7 +80,7 @@ def obstacles(A,B,lo,hi):
     e=np.stack((np.cos(a),np.sin(a)),axis=-1)*(1+PAD)
     order=np.argsort(a,axis=1,kind="stable")
     v=np.take_along_axis(e,order[...,None],axis=1).cumsum(axis=1)
-    return v-v.mean(axis=1,keepdims=True)+shift[nearby,None,:]
+    return v-v.mean(axis=1,keepdims=True)+shift[i,j,None,:]
 
 def fit(overlay,A,B,L):
     cond=condition(A,B,L)
@@ -73,7 +111,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline",type=Path)
     parser.add_argument("out",type=Path)
-    parser.add_argument("--pairs",type=int,default=300)
+    parser.add_argument("--pairs",type=int,default=80)
     args=parser.parse_args()
     args.out.mkdir(parents=True,exist_ok=True)
     by_n={n:(r,np.asarray(r,float)) for n,r in groups(args.baseline)}
@@ -118,12 +156,15 @@ def main():
                     break
         if len(ranked)==args.pairs:
             break
-    overlay=Overlay()
+    overlay=ChunkedOverlay()
     tested=[]
     offers={}
     find=[]
     try:
         ctl=controls(overlay)
+        reference=Overlay()
+        try: controls(reference)
+        finally: reference.close()
         for _,i,j,kind,A,B,L in ranked:
             n=i+j
             for flip in (False,True):
