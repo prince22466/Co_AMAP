@@ -66,10 +66,13 @@ def insertion_candidates(p,s,L,new_size,rng,angle):
     pts=np.concatenate([np.c_[xy,np.full(len(xy),a)] for a in t])
     h=half(pts[:,2])*new_size
     wall=np.minimum(pts[:,:2],L-pts[:,:2]).min(axis=1)-h
-    nearest=cKDTree(p[:,:2]).query(pts[:,:2],k=12)[1]
+    neighbors=min(12,len(p))
+    if not neighbors:
+        return pts,wall
+    nearest=cKDTree(p[:,:2]).query(pts[:,:2],k=list(range(1,neighbors+1)))[1]
     near=p[nearest.ravel()]
-    gap=axes_gap(np.repeat(pts,12,axis=0),near,
-                 np.full(len(near),new_size),s[nearest.ravel()]).reshape(-1,12)
+    gap=axes_gap(np.repeat(pts,neighbors,axis=0),near,
+                 np.full(len(near),new_size),s[nearest.ravel()]).reshape(-1,neighbors)
     return pts,np.minimum(wall,gap.min(axis=1))
 
 def recenter_full(p,L):
