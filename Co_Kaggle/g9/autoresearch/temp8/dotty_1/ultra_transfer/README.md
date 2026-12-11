@@ -46,3 +46,9 @@ Files for a lean review: this README, dc.cpp, score.py, experiment.py, line_budg
     python -m autoresearch.temp8.dotty_1.ultra_transfer.nail 58 7.98 35 /tmp/nail-58.json
 
 The new prefilter suggests requiring a substantial distributed bearing budget before releasing/polishing a proposed seed. The present RRR/control results provide no basis for a submission.
+
+### Optional tightening: tune line spacing as well as phase
+
+For h in (L/(k+1),1] and the targets here, take φ in (L−kh,h), avoiding edge coincidences. This puts exactly k h-spaced lines in the box. In the limit h↓L/(k+1), this open interval vanishes, but the **necessary inequality** obtained for every larger h passes to the limit by continuity. An axis tile uses at least one unit of line length. For 0<t≤π/4, the nearest line either slices the plateau (contribution ≥1/c) or the tail. In the latter case the next nearest line, if present, is also on a tail; their lengths sum to (c+s−h)/(sc). If the next-nearest line misses, the nearer tail alone is at least that value. Thus a valid lower bound is the minimum of those two expressions. The tail expression equals 2/(1+c+s)+(1−h)/(sc). Since sc≤½ and 1/c≥1, the maximum effective per-tile discount is no more than max(0,dmax−2(1−h)) where dmax=3−2√2. In particular n=75 at 8.9573 needs **at least 21** tilted tiles and n=318 at 17.9844 **at least 73**; n=58 and 138 remain at 13 and 36.
+
+For a mean-bearing test, let q=max(0,1−2(1−h)/dmax). The effective discount of each tile is at most max(0,d(t)−2(1−h))≤q d(t), because 0≤d(t)≤dmax. Hence for q>0 the necessary unit-spacing discount is at least (n−kL)/q and the same Jensen argument applies. The JSON reports these alongside, not in place of, the simpler unit-spacing thresholds. Independent corner-edge clipping tested the spacing extension at six spacings from 0.925 to 1 with 137 angle values and 1,002 phases each (823,644 further checks).
