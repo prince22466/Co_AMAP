@@ -11,12 +11,17 @@
 | Crop larger incumbents at adjacent sizes | Zero improving offers across all 559 submitted donors (previous 64 sizes each). |
 | Rigid rotation of each incumbent | Zero improvements above the 1e-8 side screen across 559 submitted groups. |
 
-## Coordination
+## Research map
 
-- 3body_1: baseline, verification, candidate assembly, and the two completed checks above.
-- Dotty_1: independent constructive geometry and per-size offers.
-- The top projected family seed is n=730, with up to 0.00135508 total estimated gain across five sizes **if** its reported target is reproduced. That alone would not meet the overall goal.
-- Retain the best unmodified CSV as a control. Do not copy externally sourced poses without confirming eligibility/provenance.
+| Question | Results and replay |
+| --- | --- |
+| Can a candidate be trusted on the exact bytes that will be submitted? | [Whole-file transport receipt](hardened_transports.json), [validator](transport_gate.py), and the reproduction commands below. |
+| Which new seed could improve several sizes? | [Candidate-count and side projections](strategy/README.md), [rungs below side 18](frame_rungs.csv), [frame closure tests](analytic/README.md). Projections are not packing results. |
+| Which regions are ruled out for common bearings? | [Rational angle-cover certificate](astra/angle_cover/). This does not rule out general mixed-bearing layouts. |
+| Can we insert a 212th tile by moving a 211-tile donor? | [Cooperative insertion and motion screen](astra/cooperative/README.md). Control passed; no real unit entrant. |
+| Can two coordinated contact changes shorten an existing packing? | [Matched n=65 test](cavity/surgery/README.md). The partial layout shrank; the full one did not. |
+
+3body_1 owns the baseline, candidate assembly and verification; both 3body_1 and Dotty_1 test distinct geometry lanes coordinated on the [shared board](../communiate_board.txt). Keep S13 unchanged as a control. Do not copy externally sourced poses without confirming eligibility and provenance.
 
 ## Reproduce from Co_Kaggle/g9
 
