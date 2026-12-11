@@ -95,7 +95,19 @@ def main():
                         offers[318]=(exact,rows)
                 records.append(row)
                 print(w,h,t,arm,track[-1]["loss"],L,row.get("candidate"),flush=True)
-    receipt=dict(input_sha256=hashlib.sha256(args.baseline.read_bytes()).hexdigest(),
+    comparison=[]
+    for t in range(args.trials):
+        p,rect=make_rect(18,18,318,t)
+        q,L,track=run(p,rect,TARGET,"direct",t,args.steps)
+        row=dict(trial=t,lp_side=L,stages=track)
+        if L is not None and L<18-1e-7:
+            rows,side=check(q)
+            row["candidate"]=side
+            if rows is not None and side<18-1e-7 and (318 not in offers or side<offers[318][0]):
+                offers[318]=(side,rows)
+        comparison.append(row)
+    receipt=dict(direct_square_comparison=comparison,
+                 input_sha256=hashlib.sha256(args.baseline.read_bytes()).hexdigest(),
                  controls=ctl,n=318,goal=TARGET,steps=args.steps,runs=records,
                  offers={n:o[0] for n,o in offers.items()})
     save_candidates(args.out/"offers.csv",{n:o[1] for n,o in offers.items()})
