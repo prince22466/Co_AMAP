@@ -11,7 +11,7 @@ from scipy.spatial import cKDTree
 from pilot import center, half, margin
 from refit import refit, checks
 
-def relax(p,length,iterations=600,budget=.30,angle_budget=.14):
+def relax(p,length,iterations=600,budget=.30,angle_budget=.14,angle_hold=None):
     n=len(p)
     pairs=cKDTree(p[:,:2]).query_pairs(2**.5*(1+2*budget),output_type="ndarray")
     i,j=pairs.T
@@ -51,7 +51,10 @@ def relax(p,length,iterations=600,budget=.30,angle_budget=.14):
         v=harm@harm+np.sum(low*low)+np.sum(high*high)+factor*np.sum((q-p)**2)
         return v,grad.ravel()
     dx=np.tile([budget,budget,angle_budget],n)
-    q=minimize(loss,p.ravel(),jac=True,method="L-BFGS-B",bounds=list(zip(p.ravel()-dx,p.ravel()+dx)),
+    limits=list(zip(p.ravel()-dx,p.ravel()+dx))
+    for ix,value in (angle_hold or {}).items():
+        limits[3*ix+2]=(value-.018,value+.018)
+    q=minimize(loss,p.ravel(),jac=True,method="L-BFGS-B",bounds=limits,
                options={"maxiter":iterations,"ftol":1e-13,"gtol":1e-9}).x.reshape(-1,3)
     h=half(q[:,2,None])
     wall=max(float((h-q[:,:2]).max()),float((q[:,:2]+h-length).max()),0.)
