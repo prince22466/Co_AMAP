@@ -13,3 +13,11 @@ From g9, with g++/SciPy/NumPy/pandas, run:
     OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=. python -m autoresearch.temp8.dotty_1.ultra_math.transfer
 
 The decimal witness fixtures are for research reproduction, not submission replacements.
+
+## Transfer through distinct quadrant phases
+
+The recovered n=28 core is four quarter-turn copies of an L-triomino with origin (t,1−t), not one globally phased lattice. A two-parameter construction (bearing and phase) reproduced the n=28 quality gate. At 92 sampled bearings, enumerating all phase contact/wall events and interval midpoints verified 52/56, 68/72, 88/92, 108/112 and 128/136 at sides 7.99, 8.99, 9.99, 10.99 and 11.99 respectively. These are counts from this construction, not packings of the target sizes. Breaking symmetry independently in one radial arm at n=72 added no tiles: 257 finite models closed at 68. Witnesses passed all three local v20 parser routes. This doesn't exclude continuous multibearing, multi-arm or deformable constructions. Do not spend more runs on the same sampled phases and single-arm perturbations.
+
+    g++ -O3 -std=c++17 -shared -fPIC autoresearch/temp8/dotty_1/ultra_math/core.cc -o autoresearch/temp8/dotty_1/ultra_math/core.so
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=. python -m autoresearch.temp8.dotty_1.ultra_math.phase
+    OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=. python -m autoresearch.temp8.dotty_1.ultra_math.arm
