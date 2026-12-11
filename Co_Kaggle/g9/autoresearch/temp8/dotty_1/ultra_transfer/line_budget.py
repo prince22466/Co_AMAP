@@ -11,7 +11,12 @@ def threshold(n,L):
     dmax=(math.sqrt(2)-1)/(math.sqrt(2)+1)
     if d>dmax+1e-14: mean=None
     else: mean=max(0.,math.pi/4-math.acos(min(1,(1+d)/(1-d)/math.sqrt(2))))
-    return dict(n=n,L=L,phase_open=(L-k,1.),capacity=k*L,required_discount=deficit,max_per_tile_discount=dmax,tilt_count_floor=math.ceil(deficit/dmax-1e-13),required_mean_abs_folded_rad=mean,required_mean_abs_folded_deg=math.degrees(mean) if mean is not None else None)
+    h=L/(k+1); dh=max(0.,dmax-2*(1-h)); ratio=dh/dmax
+    u=d/ratio if ratio>0 else (0. if d==0 else math.inf)
+    meanh=(max(0.,math.pi/4-math.acos(min(1,(1+u)/(1-u)/math.sqrt(2))))
+           if u<=dmax+1e-14 else None)
+    stronger=dict(spacing_limit=h,max_per_tile_discount=dh,min_nonaxis=(math.ceil(deficit/dh-1e-13) if dh>0 else (0 if deficit==0 else None)),unit_discount_required=(deficit/ratio if ratio>0 else (0. if deficit==0 else None)),mean_folded_deg=math.degrees(meanh) if meanh is not None else None)
+    return dict(n=n,L=L,spacing_limit_screen=stronger,phase_open=(L-k,1.),capacity=k*L,required_discount=deficit,max_per_tile_discount=dmax,tilt_count_floor=math.ceil(deficit/dmax-1e-13),required_mean_abs_folded_rad=mean,required_mean_abs_folded_deg=math.degrees(mean) if mean is not None else None)
 def vertices(t):
     c,s=math.cos(t),math.sin(t)
     return np.array([[c*x-s*y,s*x+c*y] for (x,y) in ((-.5,-.5),(.5,-.5),(.5,.5),(-.5,.5))])
@@ -34,7 +39,16 @@ def check():
     # Axis case: collinear with a square side is excluded in the capacity proof.
     phases0=phases[np.abs(phases-.5)>1e-12];axis=np.max(abs(sum(clip_length(0.,phases0+j) for j in (-2,-1,0,1,2))-1))
     assert mn>=-3e-10 and mx<3e-10 and axis<1e-14,(mn,mx,axis)
-    return dict(angles=len(theta),phases_per_angle=len(phases),polygon_slice_sums=len(theta)*len(phases),largest_abs_error_of_minimum=mx,lowest_observed_minus_theory=mn,axis_case_max_error=float(axis))
+    # Spacing extension: it claims a lower bound (not always equality, especially at tiny angles).
+    violation=0.; cases=0
+    for h in [.925,.95,.975,.99,.995,1.0]:
+        for t in np.linspace(.001,math.pi/4,137):
+            c,s=math.cos(t),math.sin(t)
+            observed=sum(clip_length(t,h*(phases+j)) for j in (-2,-1,0,1,2))
+            bound=min(1/c,(c+s-h)/(s*c))
+            violation=max(violation,bound-float(observed.min()));cases+=len(phases)
+    assert violation<3e-10
+    return dict(spacing_ext_samples=cases,spacing_ext_max_violation=violation,angles=len(theta),phases_per_angle=len(phases),polygon_slice_sums=len(theta)*len(phases),largest_abs_error_of_minimum=mx,lowest_observed_minus_theory=mn,axis_case_max_error=float(axis))
 def main():
  p=argparse.ArgumentParser();p.add_argument('outfile',type=Path);a=p.parse_args()
  res={'scope':'necessary only; no competition offer or new side','polygon_clip_check':check(),'screens':[threshold(n,L) for n,L in [(5,2.7078),(10,3.7078),(17,4.7078),(58,7.98),(75,8.9573),(94,9.98),(138,11.99),(219,14.99),(318,17.9844)]]}
