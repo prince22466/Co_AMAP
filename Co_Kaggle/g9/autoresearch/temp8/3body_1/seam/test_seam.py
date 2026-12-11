@@ -1,7 +1,10 @@
 """Small controls for geometry, SAT cardinality, and exact final validation."""
 import itertools
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import numpy as np
+from corridor309 import refill
 from pilot import center, half, margin, solve
 from refit import checks, refit
 from relax import relax
@@ -9,6 +12,16 @@ from relax import relax
 GRID=np.array([[.5,.5,0],[.5,1.5,0],[1.5,.5,0],[1.5,1.5,0]])
 
 class TestSeam(unittest.TestCase):
+    def test_corridor_has_useful_positive_control(self):
+        p=np.array([(x+.5,y+.5,0) for x,y in itertools.product(range(3),repeat=2) if (x,y)!=(1,1)])
+        with TemporaryDirectory() as d:
+            common=(p,3.25,1.5,0.,.66,3.25)
+            a=refill((*common,"local",Path(d),2.))
+            b=refill((*common,"free",Path(d),2.))
+            self.assertEqual(a["status"],2)
+            self.assertEqual(b["status"],0)
+            self.assertIn("offer",b)
+
     def test_vertical_switch(self):
         p=np.array([[.66,.52,0],[1.68,.74,0]])
         i,j,sign=np.array([0]),np.array([1]),np.array([1])
