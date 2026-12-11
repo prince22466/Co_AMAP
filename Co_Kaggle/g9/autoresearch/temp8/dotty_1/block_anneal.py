@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dotty_1.vacancy_relax import check, control, optimize, repair_fixed_axis, residual
+from .vacancy_relax import check, control, optimize, repair_fixed_axis, residual
 
 TARGET = 8.9620
 SCHEDULE = (9.10, 9.04, 8.998, 8.98, TARGET)
