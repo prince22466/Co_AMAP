@@ -116,4 +116,5 @@ int main() {
         const auto p=ps[j];
         cout<<n*(n-1)/2+j<<','<<n<<','<<j<<','<<p.x<<','<<p.y<<','<<p.a<<'\n';
     }
+    return 0;
 }
