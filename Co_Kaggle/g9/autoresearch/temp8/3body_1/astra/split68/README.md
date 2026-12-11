@@ -1,0 +1,23 @@
+# Why two small opposite bank shifts cannot repair the n68 two-switch design
+
+**No favorable wall travel is available.** At W=8.780, the best switch indices in the existing two-lane exchange are (1,3) or (3,5). Their two A anchors must separate by at least 3 tangential units to fit two dense units between them. The stationary tooth and wall clearances already give the anchors their most favorable independent endpoints, at separation **2.8630274068…**. To obtain the missing .1369725932… solely from small bank motions on the same tracks, the two binding world-coordinate tooth faces would have to move *collectively* at least **.0968542495…** in favorable directions. Both are wall-locked and can supply **zero**. This is a relative-face requirement, not a literal one-bank displacement claim.
+
+The centered archive has width 8+1/√2, so the nominal new box is larger by .0728932188…. The switch68 construction already uses W=8.780 and seats each staircase against both outer walls. Counting the width increment again as free translational slack would double-count it.
+
+**Physical wall locks.** The 21 retained NW uprights form a complete six-step triangle; the 28 SE uprights a seven-step triangle. In the NW bank each square has a full horizontal chain of consecutive unit squares back to the left wall and a vertical chain up to the top wall. Allow *all* bank squares to translate independently by up to 1/8 on each world axis, more than the proposed .073 move. Source neighbors in any row still overlap vertically because the relative y change is at most 1/4 < 1, and their left-to-right order cannot reverse. Thus the x-coordinate of each NW square cannot decrease below its fully wall-seated reference value. By the same argument its y-coordinate cannot increase. In the SE bank x cannot increase and y cannot decrease. This covers any partition into two rigid translating sub-banks and even permits more motion than such a partition. No new poses are generated.
+
+**Why these are the faces that matter.** Keep the switch68 levels and bearings. In the (s,t)=((x+y)/√2,(y−x)/√2) frame, an upright bank tooth is a diamond of radius r=1/√2. A new 45° unit is an axis-aligned unit square. For an A-window entrant, its preceding NW tooth binds on the tooth's **right x face**: when it is on the nominal side, the separation condition is
+    s_A−t_A − (s_tooth−t_tooth) ≥ 1+r.
+Since s_tooth−t_tooth=√2 x_tooth, moving the preceding tooth **left** is required to lower the entrance endpoint. The following NW tooth binds on its **bottom y face**: its separation is (s_tooth+t_tooth)−s_A−t_A ≥ 1+r. Moving that tooth **up** is required to raise the exit endpoint. Neither sign is available. For B windows, by exchanging NW and SE, moving the preceding tooth down or following tooth right would be needed; neither is possible. End A windows remain protected by the same outer box as before.
+
+These choices of signs are checked rather than presumed. Under per-axis bound h=1/8, each moved upright contains its original square eroded by h on every face. Its diamond radius is then r−√2h. These guaranteed cores already confine a sparse center to within .194077 of its nominal named phase, well below a half-pitch. In that wider preliminary window the relevant positive tangent separation from either adjacent full tooth stays between .3362 and 1.0780, and the magnitude of the signed normal separation stays between .8405 and 1.0174 (monotone bank motions only decrease this magnitude). Both are below 1/2+r; the opposite diagonal sign cannot separate either. The one signed world-coordinate support inequality above is therefore necessary against the full tooth. The old capture halfwidth **.0173001410…** cannot grow. All 21 switch pairs remain under the previous 67-square upper.
+
+**Scope:** this does not exclude rotations, changed track levels/pitch, removal or replacement of further bank tiles, expansion past the registered box, or translations large enough to break a retained row/column and change its order. It does reject the proposed use of the small slack as a no-cost registry change; no fit or score is reported.
+
+Replay (standard Python, with the original switch68 proof helper):
+
+    PYTHONDONTWRITEBYTECODE=1 python check.py ../../../s13.csv ../../switch68/sealed/proof.py | cmp - receipt.json
+
+The checker validates the helper and source hashes, reruns the original exact 21-pair arithmetic, verifies the two anchored chain inventories, the eroded-core and signed-support inequalities, and the exact missing relative world-face excursion. Receipt SHA-256: 992a504843ace45ad55e0886800c1deaa43c8786b5178046b32c6a04e17dc319.
+
+In this PR the adjacent checker path is `../switch68/proof.py`; provide the S13 path explicitly.
