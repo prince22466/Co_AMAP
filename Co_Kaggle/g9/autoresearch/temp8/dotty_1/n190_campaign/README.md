@@ -52,3 +52,37 @@ bearing histogram and actual geometry.
 ```sh
 python -m autoresearch.temp8.dotty_1.n190_campaign.portfolio_guard <baseline-scoring-output>/submission_details.csv
 ```
+
+## Guarded upright refill around owned tilted material
+
+A full upright rebuild with near-stationary archived non-axis material does
+**not** suffice. Retain the tilted cores (absolute folded bearing >0.1°) of
+the owned n176/180/181/182/183 layouts, centered at each declared target box.
+Every retained tile can independently translate by as much as ±0.03 in each
+coordinate and rotate by ±0.022 rad. Allow all remaining squares to be upright
+with arbitrary free positions. The respective upper counts through the
+widest halo are **187, 181, 183, 186, 188** at *both* tested widths (13.99995
+and 13.992). This does not exclude other donors, larger core reconfiguration,
+discarded core tiles, or newly introduced non-upright exterior tiles.
+At least two of the fills would need to be non-upright for the strongest
+188-count core at that halo, even ignoring their own obstacle costs.
+
+An independently moved unit contains the old concentric square of side
+`(1−2√2d)/(1+e)−5e−8`, since each new local component of the displacement
+is at most √2d and each old projection rises by a factor at most 1+e.
+Subtract these inner obstacles from each tested strike. Gaps <1 guarantee
+every upright unit contains at least one vertical/horizontal crossing
+strictly inside; marker capacity is one per crossing, and the per-line
+capacity is the floor of remaining chord length. Maximum-flow/min-cut
+bounds this relaxed assignment, not physical placement. Tested 225
+strike-grid phase pairs per donor/width/halo; a single winning cut proves
+each upper bound. Independent directed interval evaluation recomputed
+all 40 winning cuts from local projection inequalities without a solver
+and got the same caps.
+
+```sh
+python -m autoresearch.temp8.dotty_1.n190_campaign.guarded_refill submissions/submission_13.csv > guarded_refill.json
+python -m autoresearch.temp8.dotty_1.n190_campaign.audit_refill submissions/submission_13.csv guarded_refill.json
+```
+
+The large archived primary receipt is gzip compressed in the branch.
