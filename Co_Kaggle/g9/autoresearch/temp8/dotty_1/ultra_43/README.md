@@ -8,7 +8,7 @@ Generate made-from-unit-tile irregular polyominoes (bevel, lug, staircase, L/T/Z
 
 - 864 feasible or softened input shapes from 4,096 deterministic Sobol draws plus 91 deterministic center recipes (rejected shapes were not optimized).
 - 842 strict candidates reached selection. Final strict coverage: 770 resolved with deterministic clique search at the target count, 72 resolved by a separate numerical ILP with axis clique constraints, zero unresolved or 43-tile completions. Maximum attained count was 40; the cutoff proof is for 43, not optimality of 40. Counts checked only for this **finite** set of centers, walls, angles and axis-bank sites, not the general n=43 geometry problem.
-- 0.07 tolerated search overlap produced up to 46 poses; they were reduced to exactly 43 using individual SAT pressure and refit with every pose free. Best was **7.000000280113881**, canonical CSV/Python-float/default-pandas paths all accepted. Only four tiles still tilted >0.1° and the maximum folded tilt was 0.772°, whereas actual side 6.98 would need ≥7 non-axis tiles. Do not treat 46 soft poses as a packing.
+- 0.07 tolerated search overlap produced up to 46 poses; they were reduced to exactly 43 using individual SAT pressure and refit with every pose free. Best was **7.000000280113881**, canonical CSV/Python-float/default-pandas paths all accepted. Only four tiles still tilted >0.1° and the maximum folded tilt was 0.772°, and mean folded tilt was only 0.071°. The necessary mean at side 6.98 is 3.268°, so these angles cannot work at the target, regardless of center locations. Do not treat 46 soft poses as a packing.
 - Best 43 fixture `atlas/best_43.csv`, SHA256 `b8390c2e32b5d996a4c84910a55a4ce01f3fcb0bcba2bd927ad3c412f83514c9`.
 
 ## Independent global construction
