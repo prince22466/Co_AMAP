@@ -1,0 +1,9 @@
+# The 14/15 face switch is attainable, but worse by 0.04375405
+
+Two LPs at one frozen compressed bearing vector, all 58 center coordinates free. Compare the old y normal for pair 14/15 versus the grain normal originating from tile 15, with the old unsigned y gap forced ≤−.0010003. Both retain identical wall, tilt and all other 405 tile-pair signed-face inequalities, directly compared in the checker. A 3e−7 clearance guard applies on separation. No chart angles, other switches, or target poses tested.
+
+The old arm measures 5.934372753660915 on three pinned v20 routes. The switched arm measures 5.978126802976146, behind it by **0.043754049315** (also behind S13 5.9338334626769332). After serialization the switched new gap is +.000000300; former y projections overlap by .001000300. This is a different physical ordering and not a competitive branch.
+
+**Why source proximity misled.** At the input the two selected true units contact on y, and the next face's gap deficit is only .0212691. But these centers were never fixed in either LP. In the optimal old-branch solution they are *not* in contact: both original and alternate separations already hold with positive margins +.65024 and +.58878. Therefore merely observing that the new face holds is not an exchange; forcing the former y projections to overlap is the distinguishing intervention. The result is a physically verified pair of layouts and the solver's numerical LP optimum under these constraints, not a proof over all bearings, other faces, or removal of the overlap restriction.
+
+Static replay: `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=../../../local_replay python contrast.py ../../../research_astra_solver/exchange29/contract_best_1.csv` in sealed/ (or adjust input path). All endpoints are true unit squares on raw decimals, round-trip pandas and default pandas. No score offer, broad chart, or production assembly.
