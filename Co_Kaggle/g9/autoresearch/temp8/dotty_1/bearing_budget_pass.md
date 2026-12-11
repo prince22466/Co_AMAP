@@ -1,10 +1,8 @@
 # Temp 8: necessary angle budget before position fitting
 
-For a square at bearing folded to θ in [0,45°], write (w=cos θ+sin θ). The minimum total intersection length on unit-spaced parallel lines is (2/(1+w)). Its cross-section length is a trapezoid, and its periodized sum is piecewise linear. The minimum occurs as one line enters the support and the other is at distance (1-w/2) from the center. For axis squares choose a generic line offset to avoid boundary tangencies. Given a box of side (L), choose the shift with (k=lfloor L\rfloor) lines inside. Their total usable length is (kL). Thus every feasible layout must satisfy
-[
-  sum_i d(	heta_i) ge n-kL,qquad d(	heta)=(w-1)/(w+1).
-]
-Since (d) is increasing and concave on the folded interval, Jensen also implies a lower bound on the **mean folded bearing**. The most tilt can contribute per tile is (d(45°)=3-2\sqrt2); a lower bound on the number of non-axis tiles follows. Neither condition is sufficient.
+For a square at bearing folded to θ in [0°, 45°], write w = cos θ + sin θ. The minimum total intersection length on unit-spaced parallel lines is 2/(1+w). Its cross-section length is a trapezoid, and its periodized sum is piecewise linear. The minimum occurs as one line enters the support and the other is at distance 1 − w/2 from the center. For axis squares choose a generic line offset to avoid boundary tangencies.
+
+Given a box of side L, choose a shift with k = floor(L) lines inside. Their total usable length is kL. Thus the sum of d(θ) over all n squares must be at least n − kL, where d(θ) = (w−1)/(w+1). The function d is increasing and concave on the folded interval, so Jensen also implies a lower bound on the mean folded bearing. The most tilt can contribute per tile is d(45°) = 3 − 2√2; that gives a lower bound on the number of non-axis tiles. Neither condition is sufficient.
 
 | Target | At least this many non-axis tiles | Mean folded bearing at least |
 | --- | ---: | ---: |
