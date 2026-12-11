@@ -1,0 +1,29 @@
+# Transporting a vacancy, one legal tile motion at a time: n146 → n147
+
+**No score gain.** A real vacancy moved by a full tile spacing, but did not grow remotely large enough. Two movements grow the best sampled side of a possible entrant from **0.58726** on the intact registered donor to **0.59000**. An independent cover rules out even a freely oriented unit entrant at every finite endpoint.
+
+## What moved?
+
+Use S13's intact 146 squares (incumbent side **12.58378219015**, five rounded bearing classes), not the poses of the desired 147 packing. The actual S13 147 side is **12.65104355317**; freeze a strict **12.65084355317** box. Spread 38% of the difference across center spacings (all physical squares remain unit size), leaving about 0.042 width for asymmetric motion near the border. This registration deliberately costs side: both saved n146 endpoints are **12.60922750809977**, about **0.0254453 worse** than S13 for 146. No 147-square output.
+
+Both search arms begin at the same eight partial vacancies. Each moves a neighboring full tile toward the tracked void and follows the *trailing* void at the mover's previous position. A tile cannot be visited twice; successive movers must be neighbors. Candidate rays include oblique contact directions and walls. A tile may rotate in place by 0.15°, 2° or 7° in either direction before sliding into the hole. We stop a ray at first collision or box wall. A terminal entrant is scored at varied positions/angles on the trailing side of the move; no two existing tiles ever pass through each other. This is not subtraction of a tile followed by teleportation.
+
+Both arms cap the beam at eight and the depth at six, with the same geometry, local move generator and terminal objective. One selects the next beam by trailing-void margin; the other selects randomly (fixed RNG). Different parents permit different numbers of legal motions: **8,050 proposals / 465 legal endpoints** for ranked and **9,401 / 536** for uninformed. These are matched opportunity limits, not equal realized sample counts.
+
+- Ranked: #117 and then #130 slide 0.58765 and 0.58946. Their terminal vacancy location was *inside a tile* at the start; after both moves it admits an entrant of side **0.58999878**. The first move is oblique. Neither winner changes its bearing on this path. This is transport, not substantial *growth* in the overall best sampled entrant.
+- Uninformed: #117 and #118 move 0.13330 and 0.00622. Its best witnessed entrant is **0.58945616**.
+- Positive control: six fixed squares, plus two **tilted**, movable interior squares. Either one alone can never suffice: even upon complete removal of that mover, all allowed unknown centers have diameter at most **0.77145** or **0.82897**, while two unit squares require center distance ≥1. Both real moves rotate by 2° then translate obliquely; after that, a ninth full square fits. The 9-square endpoint has v20 side **3.116** on all routes. The control demonstrates the mechanism against the original and either-single-mover models, not superiority of ranked over random (both succeeded).
+
+## Verification and limits
+
+1. **Swept legality, not just snapshots.** During each rotation, each obstacle retains a separating axis on which the maximum moving support over that entire angle interval fits; this is conservative. During straight translation, intersect the ray with forbidden pair intervals analytically. Separately replay each winning segment via the convex hull of its endpoint squares (the exact swept polygon for translation), and each rotation by an independent extreme-support calculation. All winning rotations/translations have positive numerical margins; the smallest on either real winning path exceeds 4.1e−7. For every winning movement endpoint and the final full-square endpoint(s), run all three pinned v20 routes (raw decimal, pandas round trip, pandas default). These floating swept tests have explicit buffers; they are not interval-arithmetic proofs of every possible motion.
+2. **All-angle disk obstruction for the saved real endpoints.** The 1,001 observed legal endpoints reduce to **864 distinct pose files / 817 distinct center tuples**. Store every pose as changes from the registered donor, plus its serialized SHA. Independently check the hashes, round centers to a 1e−7 integer grid, and test entire rectangular cells using their farthest squared corner distance to a donor center. A disk inscribed in the entrant would collide with the radius-0.5 disk in that donor. Strictly outward-round the allowed bounding boxes; shrink blocking radii by 2e−7 for center rounding. A complete cover rules out that entrant side for *arbitrary bearings*. The box may translate globally; its axes are fixed. See `disk.json` for thresholds/counts. This does **not** close unvisited paths, interior times on a slide, different registrations of the starting tiles, other cooperative motions, or the unrestricted packing problem.
+3. **Provenance.** Only own S13 coordinates, no external layouts, no upload. Raw S13 n147 geometry is used to verify the scalar comparison, never as an optimization seed. This tested one real registration. A higher S13 ranking or an official score was not obtained.
+
+Reproduce from the G9 scratch root:
+
+```sh
+sh research_astra_solver/vacancy/run.sh s13.csv research_astra_solver/vacancy/replay local_replay
+```
+
+Files: `moves.cpp` (swept motion and variable-size clearance), `go.py` (finite path generator, comparison, independent path checks, v20), `diskcover.py` (integer cover / fixture single-mover cap), `compare.py` (before/after metrics), `run.sh`, `fixture.json`, `result.json`, `disk.json`, `comparison.json`, `finite_paths.json.gz`, `placed146.csv`, `fixture_{0,1}.csv`, `real_{0,1}.csv`. The two fixture CSVs coincide; arm order is uninformed then vacancy-ranked.
