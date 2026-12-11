@@ -11,7 +11,7 @@ from scipy.spatial import cKDTree
 from pilot import center, half, margin
 from refit import refit, checks
 
-def relax(p,length,iterations=600,budget=.30,angle_budget=.14,angle_hold=None):
+def relax(p,length,iterations=600,budget=.30,angle_budget=.14,angle_hold=None, vertical_joins=None):
     n=len(p)
     pairs=cKDTree(p[:,:2]).query_pairs(2**.5*(1+2*budget),output_type="ndarray")
     i,j=pairs.T
@@ -19,6 +19,7 @@ def relax(p,length,iterations=600,budget=.30,angle_budget=.14,angle_hold=None):
     factor=1e-6
     vx=np.array([0,0,hp])
     side_pad=2e-8
+    vi,vj,sign=(np.array([],int),np.array([],int),np.array([])) if vertical_joins is None else vertical_joins
     def loss(x):
         q=x.reshape(-1,3)
         qa,qb=q[i],q[j]
@@ -49,6 +50,14 @@ def relax(p,length,iterations=600,budget=.30,angle_budget=.14,angle_hold=None):
         grad[:,:2]+=2*(high-low)
         grad[:,2]+=2*(high+low).sum(axis=1)*dh
         v=harm@harm+np.sum(low*low)+np.sum(high*high)+factor*np.sum((q-p)**2)
+        # Enforce sufficient separation on the global y axis for these
+        # selected horizontal edges: not just a starting perturbation.
+        seam=np.maximum(h[vi,0]+h[vj,0]-sign*(q[vj,1]-q[vi,1])+side_pad,0.)
+        np.add.at(grad[:,1],vi,2*seam*sign)
+        np.add.at(grad[:,1],vj,-2*seam*sign)
+        np.add.at(grad[:,2],vi,2*seam*dh[vi])
+        np.add.at(grad[:,2],vj,2*seam*dh[vj])
+        v+=seam@seam
         return v,grad.ravel()
     dx=np.tile([budget,budget,angle_budget],n)
     limits=list(zip(p.ravel()-dx,p.ravel()+dx))

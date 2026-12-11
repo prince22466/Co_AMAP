@@ -2,12 +2,21 @@
 import itertools
 import unittest
 import numpy as np
-from pilot import center, margin, solve
+from pilot import center, half, margin, solve
 from refit import checks, refit
+from relax import relax
 
 GRID=np.array([[.5,.5,0],[.5,1.5,0],[1.5,.5,0],[1.5,1.5,0]])
 
 class TestSeam(unittest.TestCase):
+    def test_vertical_switch(self):
+        p=np.array([[.66,.52,0],[1.68,.74,0]])
+        i,j,sign=np.array([0]),np.array([1]),np.array([1])
+        q,overlap,wall=relax(p,2.4,500,.8,.2,vertical_joins=(i,j,sign))
+        self.assertGreater(q[1,1]-q[0,1]-half(q[0,2])-half(q[1,2]),-1e-5)
+        self.assertLess(max(overlap,wall),1e-5)
+        self.assertLess(p[1,1]-p[0,1]-1,-.5)
+
     def test_exact_refit(self):
         side,fitted=refit(center(GRID,2.1),2.1,.10)
         self.assertAlmostEqual(side,2.,places=6)
