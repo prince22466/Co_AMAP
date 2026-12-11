@@ -20,6 +20,11 @@
 | Which regions are ruled out for common bearings? | [Rational angle-cover certificate](astra/angle_cover/). This does not rule out general mixed-bearing layouts. |
 | Can we insert a 212th tile by moving a 211-tile donor? | [Cooperative insertion and motion screen](astra/cooperative/README.md). Control passed; no real unit entrant. |
 | Can two coordinated contact changes shorten an existing packing? | [Matched n=65 test](cavity/surgery/README.md). The partial layout shrank; the full one did not. |
+| Can a cooperative search recover a known harder packing without seeing it? | [Blind 28→29 benchmark](cavity/recover29/README.md): 39.15% recovery, below the 90% gate. [Frozen-donor screen](strategy/heldout_insert_receipt.json). |
+| What did exact n=65 refill testing rule out? | [Two finite pools](cavity/refill/README.md) stop five tiles short. [Continuous bound](cavity/capacity/README.md) is 19–26 additions, inconclusive at the required 24. |
+| Can changing the contact graph help? | [Full-size exchanges](cavity/fault/README.md) and [legal uphill walks](cavity/chain/README.md) changed contacts, but neither shortened its real packing. |
+| Do candidates get denser when they pass angle and row screens? | [Mixed hinges](astra/mixedhinge58/README.md), [moving cross-sections](astra/adaptive56/README.md) and [dislocation seeds](astra/disloc75/README.md) show why those are diagnostics, not objectives. |
+| Does more arithmetic precision help the score? | [n=290 reconstruction](cavity/keystone/README.md) improved the full score by one binary64 rounding step, not a Submission 14 candidate. |
 
 3body_1 owns the baseline, candidate assembly and verification; both 3body_1 and Dotty_1 test distinct geometry lanes coordinated on the [shared board](../communiate_board.txt). Keep S13 unchanged as a control. Do not copy externally sourced poses without confirming eligibility and provenance.
 
