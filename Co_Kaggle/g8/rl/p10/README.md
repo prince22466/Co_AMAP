@@ -5,8 +5,11 @@ observation and its own previous commands. It starts fresh in each building.
 It uses the released [P9 policy](../p9/results/best.json) as a fallback and as
 the comparison baseline. There is no offline training step.
 
-The [standalone inference notebook](results/p10.ipynb) contains the controller
-and its fallback. The export command below rebuilds it from source.
+The [Version 40 submission](../../submissions/submission-nb%20-%20Version%2040.ipynb)
+puts the Kaggle entry point and P10 decision loop first, followed by the
+sensor helpers and fallback controllers. The export command below rebuilds
+the [generated notebook](results/p10.ipynb). The action parity test checks
+both notebooks against the local policy.
 
 The [investigation log](INVESTIGATION.md) traces the changes back to P9's
 losses, the command and sensor timing checks, and the six-day experiments.

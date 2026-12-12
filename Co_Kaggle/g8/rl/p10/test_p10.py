@@ -118,13 +118,16 @@ class ControllerTests(unittest.TestCase):
             notebook = load_controller(23, path=path)(meta, spec)
             with self.assertRaises(ValueError):
                 export(path)
+        submission = evaluate.HERE.parents[1] / "submissions/submission-nb - Version 40.ipynb"
+        version40 = load_controller(40, path=submission)(meta, spec)
         for values in ([[0, 1, 290, 295, 251, 0]] * 12 + [[1, 1, 293, 302, 294, 4]] * 86
                        + [[1, 0, 305, 312, 320, 2], [1, 0, 294, 295, np.nan, 1]]):
             obs = np.array(values, np.float32)
             expected = local.apply(b, obs, b.get_action(obs))
-            actual = validate_action(notebook.get_action(obs), spec)
-            for key in actual:
-                np.testing.assert_array_equal(actual[key], expected[key])
+            for name, policy in (("export", notebook), ("Version 40", version40)):
+                actual = validate_action(policy.get_action(obs), spec)
+                for key in actual:
+                    np.testing.assert_array_equal(actual[key], expected[key], err_msg=f"{name} {key}")
 
 
 class EvaluationTests(unittest.TestCase):
