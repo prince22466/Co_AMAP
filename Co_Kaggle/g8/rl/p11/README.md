@@ -1,5 +1,7 @@
 # P11 tank temperature feedback
 
+See the [investigation log](INVESTIGATION.md) for the loss breakdown, rejected experiments and valve tests.
+
 P11 keeps [P10](../p10/README.md)'s online zone predictor, schedule and air
 commands. It changes water temperature and flow with a deterministic rule.
 There is no new training step or occupancy seed replay.
