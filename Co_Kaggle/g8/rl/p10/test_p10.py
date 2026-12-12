@@ -11,11 +11,21 @@ from ..common.simulator import load_controller, validate_action
 from ..p8.test_p8 import base
 from . import evaluate
 from .checkpoint import load_policy
+from .diagnose import lag_errors
 from .export import export
 from .model import Departures, PredictiveActor, ZoneResponse
 
 
 class ControllerTests(unittest.TestCase):
+    def test_diagnostic_recovers_delay_between_command_and_returned_reading(self):
+        dampers = np.random.default_rng(42).uniform(0.1, 1, (440, 2))
+        readings = np.full_like(dampers, 297.)
+        # A command at i first appears in the input to decision i+2.
+        readings[2:] -= 3 * dampers[:-2]
+        errors = dict(lag_errors(readings, dampers))
+        self.assertLess(errors[1], 1e-10)
+        self.assertGreater(min(errors[0], errors[2]), 0.1)
+
     def test_pending_heat_is_not_learned_as_a_zero_response(self):
         x = np.array([294.0])
         response = ZoneResponse(x, np.array([0.5]))

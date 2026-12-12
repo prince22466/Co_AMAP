@@ -5,6 +5,9 @@ observation and its own previous commands. It starts fresh in each building.
 It uses the released [P9 policy](../p9/results/best.json) as a fallback and as
 the comparison baseline. There is no offline training step.
 
+The [investigation log](INVESTIGATION.md) traces the changes back to P9's
+losses, the command and sensor timing checks, and the six-day experiments.
+
 ## Why predict the temperature?
 
 The simulator [samples VAV temperatures](../../competition_material/Data/smart_buildings/smart_control/simulator/simulator_flexible_floor_plan.py)
@@ -42,6 +45,7 @@ compare all 42 scenarios with the same seeds and equal scenario weights.
 python -m pip install -r Co_Kaggle/g8/rl/p0/requirements-simulator.txt
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1
 python -m unittest Co_Kaggle.g8.rl.p10.test_p10 Co_Kaggle.g8.rl.p9.test_p9 Co_Kaggle.g8.rl.p8.test_p8
+python -m Co_Kaggle.g8.rl.p10.diagnose
 python -m Co_Kaggle.g8.rl.p10.evaluate --out p10_full --workers 4
 python -m Co_Kaggle.g8.rl.p10.export p10.ipynb
 ```
