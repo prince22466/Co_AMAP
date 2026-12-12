@@ -1,0 +1,1 @@
+Extract `evidence.tgz` here with `tar -xzf evidence.tgz` to reconstruct `out/`, including the 34 traces, queues and saved physical controls. Archive SHA-256 `e4c5bf57b216c779128c278873724686f242c37b9c1e3d2f37405def81cadb3b`. Then run `sha256sum -c checksums.txt` and the README verification steps.
