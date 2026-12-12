@@ -1,0 +1,1 @@
+Extract `evidence.tgz` here with `tar -xzf evidence.tgz` to reconstruct `out/`. Archive SHA-256 `3e1585338228f8e47b148da7185db46d8238fa2b145ffd6b5e3eccf17df242ee`. Replay: `sha256sum -c checksums.txt && ./run.sh out scalar | cmp - out/counts.json && ./run.sh out audit | cmp - out/audit.json` with the pinned scalar table and adjacent metric modules.
