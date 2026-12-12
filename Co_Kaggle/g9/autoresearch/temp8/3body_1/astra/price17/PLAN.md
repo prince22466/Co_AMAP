@@ -1,0 +1,15 @@
+# Frozen n17 price17 calibration, board f6afd8c6
+
+One worker, process CPU cap 75 s for the entire experiment. No S13 layouts.
+Input: only research_astra_construction/fourier_field/sealed/control/n17_grow_{0,1,2}.csv in index order; cold field seeds 742/743/744. Their SHA-256 values:
+- f05200bc06b49c849bbba3831e19428d1b902fc221ef4d50ba1ce08d9243804b
+- 5cdb473ef45c6dfb06b6e11e4250e8c7cc35d7b99776cc873581c37213016078
+- 04a7c81b41565b3f5c2e8eb20cd620795461d04e5e593fc4dc3e43cdb6dda540
+
+Admission: keep original x,y,angle triples, add integer identity in row order. Require all hashes, 17 finite rows, native angle kπ/16 (k=0..7 mod π/2) within 1e-12 and literal, round_trip, default pinned v20 success for all three before solving. Preserve originals. At all LPs use 1.5e-7 separation and wall margin, no free-angle optimization.
+
+Initial menu: one signed separating plane per unordered pair i<j, maximizing gap on c_i−c_j among labels mπ/16 (m=0..31, ties in ascending m). Use exact support of each selected bearing along the plane. Shared per seed: one center-only LP at source labels; then one ≤1s/512-node MILP reselecting all 17 bearings, all centers, W≤5, then one fixed-choices center LP. A time-capped integral incumbent still requires that LP and v20; absent or invalid baseline stops that seed as failure. Use the best checked direct/MILP state with an LP dual if no wider than original, otherwise fail. Complete baseline checks before paired rounds.
+
+At most six rounds per seed. Each arm orders up to four pairs with largest hard center LP pressure >1e-7; ties ascending pair index. For each propose up to two previously unavailable labels by smallest signed support deficit at its own current centers/bearings; ties lower m. Labels present on either arm excluded. Alternate through both proposal streams, price arm first on zero-based even rounds, remove duplicates in order, truncate at eight pair-labels. Fewer than two shared candidates stops that seed's rounds. Both price every shared candidate in one LP changing only that pair's selected normal at own hard bearings. Price arm chooses two smallest projected sides (LP failure +∞); geometric arm uses only smallest current support deficits. Ties in each: ascending (pair index,m). No required separation is removed in these trials.
+
+Keep all added alternatives. Each arm gets one hard integral MILP with all choices at ≤1s/512 nodes per round, one center LP for a returned assignment, all three route checks; no incumbent, invalid endpoint, or nonimprovement retains best verified state, without deleting options. Price arm and control alternate solve order. No broadening. At most 3 starting center LPs + 39 MILPs + 39 check LPs + 288 replacement LPs. Gate: price beats both shared baseline and geometric arm by ≥.005 on ≥2/3 starts, one price width ≤4.84, and actual need for a changed label on a winning start (original normal fails by >1e-4 on its new checked geometry). Compare worst of three accepted widths. Calibration benchmark S13 scalar 4.67553009360, not a score claim.
