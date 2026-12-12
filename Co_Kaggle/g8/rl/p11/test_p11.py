@@ -77,6 +77,8 @@ class TankTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "p11.ipynb"
             export(path)
+            released = evaluate.HERE / "results/p11.ipynb"
+            self.assertEqual(path.read_text(encoding="utf-8"), released.read_text(encoding="utf-8"))
             notebook = load_controller(23, path=path)(meta, spec)
             with self.assertRaises(ValueError):
                 export(path)
@@ -96,3 +98,12 @@ class EvaluationTests(unittest.TestCase):
         for bad in (rows[:-1], rows[::-1], rows[:-1] + [dict(rows[-1], steps=1728)]):
             with self.assertRaises(ValueError):
                 evaluate.report(bad)
+
+    def test_published_results_and_inputs(self):
+        stored = json.loads((evaluate.HERE / "results/full.json").read_text(encoding="utf-8"))
+        inputs = stored.pop("inputs")
+        for name, digest in inputs["sha256_lf"].items():
+            data = (evaluate.HERE.parent / name).read_bytes().replace(b"\r\n", b"\n")
+            self.assertEqual(hashlib.sha256(data).hexdigest(), digest, name)
+        self.assertEqual(evaluate.report(stored["rl"]), stored)
+        self.assertTrue(stored["meets_20_percent"])

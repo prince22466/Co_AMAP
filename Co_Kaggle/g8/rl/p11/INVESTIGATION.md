@@ -125,3 +125,39 @@ python -m Co_Kaggle.g8.rl.p11.diagnose --out p11_diagnostics --workers 2
 
 Only the full comparison determines acceptance. These short trials isolate
 the heating changes and cannot establish the size of the gain across climates.
+
+## 5. Check the complete panel
+
+The [full report](results/full.json) pairs P10's archived rows with the fresh
+P11 runs. All 42 P11 episodes terminated normally after 8,641 scored steps.
+The reduction is one minus the ratio of the two panel means.
+
+| Weighted term | P10 | P11 | Change |
+| --- | ---: | ---: | ---: |
+| Comfort | 0.00019888 | 0.00020855 | +4.86% |
+| Energy cost | 0.00333861 | 0.00293259 | −12.16% |
+| Carbon | 0.00302796 | 0.00182432 | −39.75% |
+| **Total** | **0.00656545** | **0.00496546** | **−24.37%** |
+
+Carbon supplied about three quarters of the net reduction. The comfort penalty
+increased by 0.00000967. The benefit depended strongly on heating demand.
+
+| Weather | Cases | P10 | P11 | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Minneapolis | 2 | 0.00617474 | 0.00319866 | 48.20% |
+| Fairbanks | 8 | 0.01226978 | 0.00669143 | 45.46% |
+| Denver | 8 | 0.00433791 | 0.00306294 | 29.39% |
+| Atlanta | 8 | 0.00463771 | 0.00391098 | 15.67% |
+| Phoenix | 8 | 0.00604036 | 0.00596448 | 1.26% |
+| Singapore | 8 | 0.00563918 | 0.00563918 | 0.00% |
+
+Twenty cases improved, 13 tied and nine worsened. All Singapore rows tied.
+In all nine regressions, energy and carbon both rose. The largest increase
+was Building 8 Denver (+7.68%), followed by Building 5 Fairbanks (+6.72%).
+In Building 8 Denver the carbon term rose 0.0002537 and energy rose 0.0000752,
+with negligible change in comfort. These totals locate the regression but
+cannot tell us which heating cycles caused it. A useful follow-up would
+separate pump electricity and tank recharge cost in those two episodes.
+
+The local panel contains development cases and only one seed per scenario.
+No hidden leaderboard or equipment test was performed.

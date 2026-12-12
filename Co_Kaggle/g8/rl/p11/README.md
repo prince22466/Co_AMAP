@@ -1,5 +1,19 @@
 # P11 tank temperature feedback
 
+P11 lowered mean loss by **24.37%** on the 42-case local benchmark,
+below the 20% target ceiling of 0.00525236.
+
+| Panel | Cases | P10 | P11 | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Shipped | 30 | 0.00723111 | 0.00549278 | 24.04% |
+| Transfer | 12 | 0.00490129 | 0.00364718 | 25.59% |
+| **Combined** | **42** | **0.00656545** | **0.00496546** | **24.37%** |
+
+The [full results](results/full.json) show 20 improvements, 13 ties and
+nine regressions. Weighted discomfort rose 4.86%. Most savings came from
+the simulator's carbon term. The [standalone notebook](results/p11.ipynb)
+includes the same control logic.
+
 See the [investigation log](INVESTIGATION.md) for the loss breakdown, rejected experiments and valve tests.
 
 P11 keeps [P10](../p10/README.md)'s online zone predictor, schedule and air
