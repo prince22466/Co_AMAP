@@ -111,6 +111,8 @@ class ControllerTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "p10.ipynb"
             export(path)
+            released = evaluate.HERE / "results/p10.ipynb"
+            self.assertEqual(path.read_text(encoding="utf-8"), released.read_text(encoding="utf-8"))
             notebook = load_controller(23, path=path)(meta, spec)
             with self.assertRaises(ValueError):
                 export(path)
@@ -147,6 +149,13 @@ class EvaluationTests(unittest.TestCase):
                 evaluate.report(baseline, candidate, 8641)
         with self.assertRaises(ValueError):
             evaluate.report(baseline[:-1], self.rows("p10", .4)[:-1], 8641)
+
+    def test_idle_prefix_has_no_percentage_and_cannot_pass(self):
+        result = evaluate.report(self.rows("p9", 0., 2), self.rows("p10", .01, 2), 2)
+        self.assertIsNone(result["reduction"])
+        self.assertFalse(result["meets_40_percent"])
+        with self.assertRaises(ValueError):
+            evaluate.report(self.rows("p9", 0.), self.rows("p10", 0.), 8641)
 
     def test_resume_rejects_changed_inputs_or_swapped_model(self):
         with TemporaryDirectory() as tmp, patch.object(evaluate, "scenarios", return_value=[]), \

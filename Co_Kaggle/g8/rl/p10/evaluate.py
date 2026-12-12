@@ -69,11 +69,13 @@ def report(baseline, candidate, steps):
     before, after = (math.fsum(r["mean_loss"] for r in rows) / len(cases)
                      for rows in (baseline, candidate))
     paired.update(baseline_loss=before, rl_loss=after, delta=after - before)
-    if before <= 0:
-        raise ValueError("A positive P9 loss is required")
+    # P9 can be idle for the entire prefix of a short diagnostic run.
+    if before < 0 or (before == 0 and steps == FULL_STEPS):
+        raise ValueError("A positive P9 loss is required for full evaluation")
     target = 0.60 * before
     return dict(paired, steps=steps, num_scenarios=len(cases), target_loss=target,
-                reduction=1.0 - after / before, meets_40_percent=steps == FULL_STEPS and after <= target,
+                reduction=1.0 - after / before if before else None,
+                meets_40_percent=steps == FULL_STEPS and after <= target,
                 wins=sum(b["mean_loss"] < a["mean_loss"] for a, b in zip(baseline, candidate)))
 
 
@@ -130,8 +132,9 @@ def main():
     if not 1 <= args.steps <= FULL_STEPS or args.workers < 1:
         parser.error("Use positive workers and 1 to 8641 steps")
     result = evaluate(args.out.resolve(), args.workers, args.steps, args.resume)
+    reduction = "n/a" if result["reduction"] is None else f"{result['reduction']:.2%}"
     print(f"P9 {result['baseline_loss']:.8f}  P10 {result['rl_loss']:.8f}  "
-          f"reduction {result['reduction']:.2%}  steps {args.steps}")
+          f"reduction {reduction}  steps {args.steps}")
     if args.steps == FULL_STEPS and not result["meets_40_percent"]:
         raise SystemExit(2)
 
