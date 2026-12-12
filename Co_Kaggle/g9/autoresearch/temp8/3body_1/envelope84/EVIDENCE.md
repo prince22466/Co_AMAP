@@ -1,0 +1,1 @@
+Extract `evidence.tgz` here with `tar -xzf evidence.tgz` to reconstruct `out/`. Archive SHA-256 `374c7dc506aeb7c3334e643ce7458558dc4245d48b966822b60ee2c53c6ddca0`. Replay `sha256sum -c checksums.txt && ./run.sh out audit | cmp - out/audit.json` with the adjacent pinned metric files. Only sealed records are included; transient duplicate logs are omitted.
