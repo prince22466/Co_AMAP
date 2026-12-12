@@ -159,3 +159,46 @@ The six-day runs helped choose the controller. Acceptance uses fresh runs of
 both policies to termination on the complete panel, with no case selection
 or reward changes. The reduction is one minus the ratio of the two panel
 means. Averaging the per-case percentages would give a different statistic.
+
+## Full episode results
+
+The [complete report](results/full.json) gives a **52.07% reduction** on
+the 42-case panel. The columns below are means of the weighted loss terms.
+A percentage change in energy or carbon loss is a change in the simulator
+objective. It does not directly measure kWh or emissions.
+
+| Weighted term | P9 | P10 | Reduction | Share of total saving |
+| --- | ---: | ---: | ---: | ---: |
+| Comfort | 0.00475845 | 0.00019888 | 95.82% | 63.92% |
+| Energy | 0.00458143 | 0.00333861 | 27.13% | 17.42% |
+| Carbon | 0.00435894 | 0.00302796 | 30.53% | 18.66% |
+
+The largest contribution came from comfort. The energy and carbon terms
+together supplied the other 36.08% of the improvement. The weakest climate
+was Singapore, where the mean fell by 28.48%. Across all individual cases
+the reduction ranged from 10.29% on `building_0500/atlanta_4` to 77.86% on
+`building_0501/fairbanks_6`. The 22 cases on Buildings 5, 8, 0500 and 0501
+averaged 55.01% lower loss. These are local results with a single seed per
+scenario. Performance on hidden buildings is unknown.
+
+### Verification
+
+- I ran separate P9 and P10 trajectories in batches with the common
+  [simulator rollout](../common/residual_rollout.py). Both policies used
+  the same ordered seeds 42–83. All 84 episodes terminated normally after
+  8,641 scored steps. For selected runs I also recorded per-step observations,
+  commands and weighted terms for diagnosis. The scorer was unchanged.
+- The reported hashes describe the released files. Early P10 workers inferred
+  the temperature array dtype from the decoded Python floats. The release
+  makes that same float64 dtype explicit for consistency with integer test
+  fixtures. On Building 7 Fairbanks, the earlier code, released policy and
+  standalone notebook agreed on every action through termination. The
+  repeated run reproduced the original loss and all three components exactly.
+- The fresh P9 means matched all four previously published full episodes in
+  the [Phoenix](../p9/results/warm_full_phoenix.json) and
+  [transfer](../p9/results/warm_full_transfer.json) reports exactly.
+- I ran the paired evaluator's validation and resume path on all saved rows
+  and independently checked the manifest, seeds and means. The largest
+  absolute discrepancy between a row's loss and its summed components was
+  below 6 × 10⁻¹¹. The [regression test](test_p10.py) recalculates the
+  acceptance decision from the published results and checks policy hashes.

@@ -11,6 +11,23 @@ and its fallback. The export command below rebuilds it from source.
 The [investigation log](INVESTIGATION.md) traces the changes back to P9's
 losses, the command and sensor timing checks, and the six-day experiments.
 
+## Full local evaluation
+
+P10 reduced mean loss by **52.07%** against the released P9. The 40% target
+required a loss at or below 0.00821930. P10 improved all 42 scenarios, with
+25 individually improving by at least 40%.
+
+| Panel | Cases | P9 loss | P10 loss | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Shipped | 30 | 0.01481027 | 0.00723111 | 51.17% |
+| Transfer | 12 | 0.01092024 | 0.00490129 | 55.12% |
+| **Combined** | **42** | **0.01369883** | **0.00656545** | **52.07%** |
+
+The [full report](results/full.json) stores all 84 trajectories as per-episode
+summaries. The `baseline` rows are P9 and the `rl` rows are P10. The
+[component breakdown and validation notes](INVESTIGATION.md#full-episode-results)
+explain where the savings came from and how the comparison was checked.
+
 ## Why predict the temperature?
 
 The simulator [samples VAV temperatures](../../competition_material/Data/smart_buildings/smart_control/simulator/simulator_flexible_floor_plan.py)

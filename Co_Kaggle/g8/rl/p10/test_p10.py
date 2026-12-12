@@ -1,5 +1,7 @@
 """Regression tests for the delay model, actuator bounds and paired criterion."""
 
+import hashlib
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -126,6 +128,16 @@ class ControllerTests(unittest.TestCase):
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_published_result_reconciles_with_rows_and_policy_sources(self):
+        stored = json.loads((evaluate.HERE / "results/full.json").read_text(encoding="utf-8"))
+        inputs = stored.pop("inputs")
+        for name, digest in inputs["sha256_lf"].items():
+            data = (evaluate.HERE.parent / name).read_bytes().replace(b"\r\n", b"\n")
+            self.assertEqual(hashlib.sha256(data).hexdigest(), digest, name)
+        actual = evaluate.report(stored["baseline"], stored["rl"], evaluate.FULL_STEPS)
+        self.assertEqual(actual, stored)
+        self.assertTrue(actual["meets_40_percent"])
+
     def rows(self, model, loss, steps=8641):
         return [dict(case, model=model, steps=steps, full_episode=steps == 8641,
                      terminated=steps == 8641, truncated=False, mean_loss=loss,
