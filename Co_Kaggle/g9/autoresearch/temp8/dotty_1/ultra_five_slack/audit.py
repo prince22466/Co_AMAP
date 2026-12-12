@@ -70,7 +70,7 @@ def verify_members(path,R,expected):
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('folder',type=Path);d=parser.parse_args().folder
     p=d/'proof.json';Z=json.loads(p.read_bytes())
-    nb=Path('autoresearch/common/official_v20.ipynb');sd=Path(__file__).parent.parent / 'ultra_coincidence' / 's13_details.csv'
+    nb=Path('autoresearch/common/official_v20.ipynb');sd=Path(__file__).with_name('baseline_details.csv')
     assert Z['scalar_sha']==sha(sd)=='82b14f99d588757569c19df1f50dab70fbea953817cec546c862c59aeefcaac8'
     assert Z['v20']==sha(nb)=='62a7f4f2d525a07643bfbee5dea1413e5829172b624046086824140e4b398703'
     sides={int(r['n']):F(r['L']) for r in csv.DictReader(open(sd))}

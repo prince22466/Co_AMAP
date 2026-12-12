@@ -6,7 +6,7 @@ import numpy as np
 from ..ultra_318.strike import V20,validate,verts
 from ..ultra_58_crossweave.receipt import audit as v20_audit
 SIDES='82b14f99d588757569c19df1f50dab70fbea953817cec546c862c59aeefcaac8'
-S13=Path(__file__).parent.parent / 'ultra_coincidence' / 's13_details.csv'
+S13=Path(__file__).with_name('baseline_details.csv')
 
 def sha(f): return hashlib.sha256(Path(f).read_bytes()).hexdigest()
 def frontier(s):
