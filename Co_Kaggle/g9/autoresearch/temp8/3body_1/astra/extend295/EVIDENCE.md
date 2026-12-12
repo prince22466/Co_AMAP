@@ -1,0 +1,1 @@
+Extract the frozen receipts with `tar -xzf evidence.tar.gz` from this directory, then run `sha256sum -c checksums.txt`. The archive contains only data under `out/`. A regenerated inventory can differ in the measured `cpu` field.
