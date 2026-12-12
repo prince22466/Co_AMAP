@@ -9,7 +9,8 @@ from ..ultra_318.strike import verts,intra,joins,sat_pairs,V20
 from ..ultra_58_phasehub.core import audit_control
 src=Path(__file__).resolve().parent.parent/'astra63_sector172'/'trial'
 def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-pins={'submission_13.csv':'ecadd035ce47f529b11fcf64a8e96d741617e8d397a5e2d62da9e6faf6680616',
+baseline=next(p for p in (Path('submission_13.csv'), Path('submissions/submission_13.csv')) if p.is_file())
+pins={baseline:'ecadd035ce47f529b11fcf64a8e96d741617e8d397a5e2d62da9e6faf6680616',
       str(src/'receipt.json'):'cc948618dca63d757d301b83ec76118945820bd13ecb43957c134c982c88805a',
       str(src/'changed_171.csv'):'6bfe4e6278734dc22cdaa0369194d9355a2dd0406bc9f43f5d76c6f64e6a1a4c',
       'autoresearch/common/official_v20.ipynb':V20}
@@ -27,7 +28,7 @@ q=np.zeros((172,3));q[asrc['labels']]=T
 q[108]=[*asrc['subunit_gauge']['center'],asrc['subunit_gauge']['angle']]
 ids=np.arange(172);G=ids[abs(q[:,2])>.01];AX=ids[abs(q[:,2])<=.01]
 g=rec['profile']['carrier']
-p=np.array([[float(r[k]) for k in ('x','y','angle')] for r in csv.DictReader(open('submission_13.csv')) if r['n']=='172'])
+p=np.array([[float(r[k]) for k in ('x','y','angle')] for r in csv.DictReader(baseline.open()) if r['n']=='172'])
 p[:,2]=(p[:,2]+np.pi/4)%(np.pi/2)-np.pi/4;align(p,L)
 np.set_printoptions(precision=7,suppress=True,linewidth=150)
 
