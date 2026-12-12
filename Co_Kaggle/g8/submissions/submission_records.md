@@ -44,3 +44,4 @@ current score is  based on 33% of the test data. The final results will be based
 | submission-nb - Version 37 | 0.02268 | P7 weather-dependent zone control. Relative to P6, three-day mean loss fell 27.52% on Building 5 and 39.12% on Building 8. Full-episode Building 8 loss fell 36.60% (5/5 lower). See [training and paired evaluations](../rl/p7/README.md). |
 | submission-nb - Version 38 | 0.02001 | P8 being incorporated... |
 | submission-nb - Version 39 | 0.01994 | P9 being incorporated... |
+| submission-nb - Version 40 | 0.01012 | P10 being incorporated... |
