@@ -11,7 +11,7 @@ does not create chord budget for narrower W11.615. No layout at that width.
 n129 target W=9+2sqrt(2). Retain 116: SW/NE T3, NW/SE T8 and two 4x4
 diamond solids. Centered chamber coordinates x=d(X+Y-W),y=d(X-Y)
 bounded by |x|<=A=5d-2, |y|<=2+dist(x,(2 integers+1)d).
-Twelve diagonal units in the chamber attain exact128, tying S13.
+Twelve diagonal units attain exact128 at 11.82842712474619, which is 0.00333515653 wider than S13 11.825091968213698.
 With this exact chart, contained occupants at bearings 0 or45 only
 cannot reach 13. Let b=A-d=4d-2, a=b/3, g=2d-2a; 4g=4-2a.
 D (axis in chamber) centers |x|<=A-.5, |y|<=1.5+(d-.5-|x|)_+;
