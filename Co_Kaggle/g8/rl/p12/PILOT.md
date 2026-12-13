@@ -49,3 +49,12 @@ python -m Co_Kaggle.g8.rl.p12.evaluate --case building_train_7/fairbanks_7 \
   --plant measured-meter --simulator-seed 184271 --gateway --steps 320 \
   --workers 3 --out p12_seed_parity
 ```
+
+## Supplemental warm-weather check
+
+Two more 864-step stock-meter cases (Building 1 Atlanta and Building 4
+Phoenix, with their original simulator RNG configuration) confirmed that
+P12 need not rely on cold-weather wins. P12's mean fell from 0.00195139
+to 0.00192101 (1.56% below P10; mostly Atlanta). P11 scored 0.00235304.
+The [warm-weather receipt](results/warm_pilot.json) records all six runs.
+These are still shipped cases, not unseen buildings.
