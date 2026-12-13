@@ -10,7 +10,7 @@ wall chambers, not a global cap.
 For each half-wall use x>=0 with y from the wall. Retained D centers at
 (d,H),(3d,H), d=1/sqrt(2), H=5.3695-4d, guarantee y<=H-d<1.834.
 For x>=sqrt(2), retained U demands y>=1.5 and near D forces x+y<3.249,
-x<1.749; x>=1.749 then y<1.481 by its bottom vertex. For y<=1.10,
+x<1.749. For y<=1.10,
 near upright corner forces x<.88. Partition center set in each half
 into three cliques (A takes all y<=1.10; x in [.03,.85],y<=1.155;
 or x in [.065,.815],y<=1.257). Two A centers face a same-wall SAT bound
