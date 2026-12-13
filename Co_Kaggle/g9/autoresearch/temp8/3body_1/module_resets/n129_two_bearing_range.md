@@ -1,6 +1,6 @@
 # n129 two-bearing chamber: width interval
 
-This is an addendum to the exact 128 control in `n124_tips_and_n129_shoulder.js`, not a statement for arbitrary bearings or retained-core departures.
+This is an addendum to the exact 128 control in `n124_tips_and_n129_shoulder.js` (11.82842712, wider than the S13 n128 span 11.82509197), not a statement for arbitrary bearings or retained-core departures.
 
 Let W=W0+delta (W0=9+2sqrt(2), 0<=delta<=.020). Keep both 4x4 cores at center offset ±(2.5,2.5) from square center, and the same inward triangle banks. Then chamber half-width A is unchanged and the two-bearing absolute y limits grow by epsilon=delta/sqrt(2)<.015. Use d=1/sqrt(2), b=4d−2, a=b/3, g=2d−2a and r=1+d−2a as in the original proof.
 
