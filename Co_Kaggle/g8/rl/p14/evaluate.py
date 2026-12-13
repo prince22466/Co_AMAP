@@ -16,6 +16,7 @@ from .checkpoint import load_policy as p14
 
 class Meter:
     def __init__(self):
+        self.zones = {}
         self.metrics = dict(electric_kwh=0., gas_kwh=0., carbon_kg=0.,
                             occupied_person_degree_hours=0., worst_occupied_zone_k=0.)
 
@@ -33,11 +34,15 @@ class Meter:
         self.metrics["electric_kwh"] += electric * sec / 3.6e6
         self.metrics["gas_kwh"] += gas * sec / 3.6e6
         self.metrics["carbon_kg"] += response.carbon_emitted
-        for z in info.zone_reward_infos.values():
+        for key, z in info.zone_reward_infos.items():
             if z.average_occupancy > 0:
                 v = max(0., z.heating_setpoint_temperature - z.zone_air_temperature,
                         z.zone_air_temperature - z.cooling_setpoint_temperature)
-                self.metrics["occupied_person_degree_hours"] += v * z.average_occupancy * sec / 3600.
+                hours = v * z.average_occupancy * sec / 3600.
+                pair = self.zones.setdefault(key, [0., 0.])
+                pair[0] += hours
+                pair[1] = max(pair[1], v)
+                self.metrics["occupied_person_degree_hours"] += hours
                 self.metrics["worst_occupied_zone_k"] = max(self.metrics["worst_occupied_zone_k"], v)
 
 
@@ -66,7 +71,11 @@ def episode(job):
     if model == "p14" and not result["comparison_actions_match"]:
         raise ValueError("Notebook action differs")
     return dict(result, **meter.metrics, model=model, mode=mode, simulator_seeds=seeds,
-                coast=getattr(actor, "coast", 0), trim=getattr(actor, "trim", 0))
+                seed=case["seed"],
+                coast=getattr(actor, "coast", 0), trim=getattr(actor, "trim", 0),
+                dispatch_counts=getattr(actor, "decisions", {}),
+                occupied_zones=len(meter.zones),
+                nonzero_zone_exposure={k: v for k, v in sorted(meter.zones.items()) if v[1] > 0})
 
 
 if __name__ == "__main__":

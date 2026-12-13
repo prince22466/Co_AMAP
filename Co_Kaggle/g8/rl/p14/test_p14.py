@@ -1,4 +1,6 @@
 """Model recurrence, conservative gating, export and gateway checks."""
+import hashlib
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as Record
@@ -44,38 +46,90 @@ class HorizonTest(unittest.TestCase):
             a.baseline, a.day_steps, a.arrived = b, 13, True
             temperatures = np.array([293., 298.])
             a.response = ZoneResponse(temperatures, a.initial_gain(b, b.ahus[0]["zones"]))
-        obs = [1, 0, 293., 298., 302., 2.]
+        obs = [1, 1, 293., 298., 302., 2.]
         p, q = a0.apply(b0, obs, {}), a1.apply(b1, obs, {})
         for key in p:
             np.testing.assert_array_equal(p[key], q[key])
 
-    def test_one_step_saving_is_not_a_one_hour_saving(self):
-        # On this fixed trajectory the one-step gate takes reduced cooling.
-        # The multi-step gate must reject it, preserving V40's current action.
-        b = base()
-        x = np.array([296.77135325, 295.48917907])
-        free = np.array([296.94432209, 295.80349663])
-        g = np.full(2, 0.39)
+    @staticmethod
+    def dispatch(actor, x, free, gain, outside=300., *, eligible=True):
+        baseline = base()
+        unit = baseline.ahus[0]
+        actor.baseline = baseline
+        actor.eligible = eligible
+        actor.response = ZoneResponse(x.copy(), gain.copy())
+        actor.initial_gain(baseline, unit["zones"])
         low, high = np.full(2, 294.1), np.full(2, 296.9)
-        lower = (low - free) / g
-        demand = np.clip(0., lower, (high - free) / g)
+        lower = (low - free) / gain
+        demand = np.clip(0., lower, (high - free) / gain)
+        commands, flags = baseline._make_idle_actions()
+        inputs = [x, demand, lower, low, high]
+        snapshots = [v.copy() for v in inputs]
+        result = actor.dispatch(unit, outside, *inputs, commands, flags)
+        for actual, expected in zip(inputs, snapshots):
+            np.testing.assert_array_equal(actual, expected)
+        return commands, flags, result
 
-        results = []
-        for horizon in (1, 12):
-            actor = load_policy(horizon=horizon)
-            actor.baseline = b
-            actor.eligible = True
-            actor.response = ZoneResponse(x, g.copy())
-            unit = b.ahus[0]
-            actor.initial_gain(b, unit["zones"])
-            commands, flags = b._make_idle_actions()
-            actor.dispatch(unit, 312.7623086961, x, demand, lower, low, high, commands, flags)
-            results.append((commands, flags, actor.trim))
-        first, full = results
-        self.assertEqual((first[2], full[2]), (1, 0))
-        self.assertGreater(first[0][1], full[0][1])
-        np.testing.assert_array_equal(np.delete(first[0], 1), np.delete(full[0], 1))
-        np.testing.assert_array_equal(first[1], full[1])
+    def test_one_step_saving_does_not_override_failed_recovery(self):
+        # The second room would need reheat in the V40 recovery model.
+        args = (np.array([294.21412, 294.88844]), np.array([297.23372, 294.70772]),
+                np.array([.416959, .520631]), 297.0724)
+        one, full = load_policy(horizon=1), load_policy()
+        self.dispatch(one, *args)
+        commands, flags, _ = self.dispatch(full, *args)
+        reference, runs, _ = self.dispatch(v40(), *args)
+        self.assertEqual(one.trim, 1)
+        self.assertEqual(full.decisions, {"reference_recovery": 1})
+        np.testing.assert_array_equal(commands, reference)
+        np.testing.assert_array_equal(flags, runs)
+
+    def test_rebalance_protects_ventilation_and_first_step_reserve(self):
+        x, free, gain = np.array([296.90, 295.6]), np.array([297.3, 296.3]), np.full(2, .39)
+        full = load_policy()
+        commands, flags, (air, intercept, valve) = self.dispatch(full, x, free, gain)
+        reference, runs, (old_air, _, _) = self.dispatch(v40(), x, free, gain)
+        self.assertEqual(full.decisions, {"trim": 1})
+        self.assertGreater(commands[1], reference[1])  # warmer SAT
+        self.assertGreater(commands[2], reference[2])  # open only the warm room
+        self.assertEqual(commands[4], reference[4])
+        np.testing.assert_array_equal(commands[[0, 3, 5, 6, 7, 8]], reference[[0, 3, 5, 6, 7, 8]])
+        np.testing.assert_array_equal(flags, runs)
+        self.assertTrue(np.all(air >= old_air))
+        np.testing.assert_array_equal(valve, 0.)
+        temp, _ = full.advance(x, free, gain, air, intercept)
+        self.assertAlmostEqual(temp[0], 296.88)
+        self.assertGreaterEqual(temp.min(), 294.12)
+        self.assertGreater(full.forecast, 0.)
+
+    def test_thermal_coast_keeps_fan_and_no_chiller_or_reheat(self):
+        actor = load_policy()
+        x, free, gain = np.full(2, 294.3), np.array([296.96, 296.5]), np.full(2, .8)
+        commands, flags, (air, intercept, valve) = self.dispatch(actor, x, free, gain, 297.)
+        reference, runs, _ = self.dispatch(v40(), x, free, gain, 297.)
+        self.assertEqual(actor.decisions, {"coast": 1})
+        self.assertEqual(commands[1], 1.)  # 305 K; warmer than the incoming mixture
+        np.testing.assert_array_equal(np.delete(commands, 1), np.delete(reference, 1))
+        np.testing.assert_array_equal(flags, runs)
+        self.assertEqual(flags[0], 1)
+        np.testing.assert_array_equal(valve, 0.)
+        np.testing.assert_allclose(intercept, air * (.7 * x.mean() + .3 * 297.))
+
+    def test_handler_flow_cap_is_a_hard_veto(self):
+        actor = load_policy()
+        actor.MAX_FLOW_M3_S = .10
+        args = (np.array([296.90, 295.6]), np.array([297.3, 296.3]), np.full(2, .39))
+        actual, _, _ = self.dispatch(actor, *args)
+        reference, _, _ = self.dispatch(v40(), *args)
+        np.testing.assert_array_equal(actual, reference)
+        self.assertEqual(actor.decisions, {"flow_or_load": 1})
+
+    def test_does_not_trade_ventilation_for_a_lower_meter_reading(self):
+        args = (np.array([296.90, 295.6]), np.array([297.9, 296.0]), np.full(2, .39))
+        actor = load_policy()
+        actual, _, _ = self.dispatch(actor, *args)
+        reference, _, _ = self.dispatch(v40(), *args)
+        np.testing.assert_array_equal(actual, reference)
+        self.assertEqual(actor.decisions, {"net_cost": 1})
 
     def test_meter_counts_signed_cooling_and_occupied_degree_hours(self):
         meter = Meter()
@@ -96,6 +150,30 @@ class HorizonTest(unittest.TestCase):
         self.assertAlmostEqual(meter.metrics["carbon_kg"], 0.07)
         self.assertAlmostEqual(meter.metrics["occupied_person_degree_hours"], 1. / 6.)
         self.assertEqual(meter.metrics["worst_occupied_zone_k"], 1.)
+
+    def test_paired_release_receipt_and_physical_intervention(self):
+        here = Path(__file__).parent
+        receipt = json.loads((here / "results/rebalanced.json").read_text())
+        for name, digest in receipt["inputs"]["p14_sha256"].items():
+            path = here.parent / "common" / name if name == "residual_rollout.py" else here / name
+            self.assertEqual(hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest(), digest)
+        rows = receipt["rows"]
+        self.assertEqual(len(rows), 9)
+        for ref, one, full in zip(rows[::3], rows[1::3], rows[2::3]):
+            self.assertEqual([r["model"] for r in (ref, one, full)], ["v40", "greedy", "p14"])
+            for key in ("scenario", "seed", "simulator_seeds", "steps", "mode", "occupied_zones"):
+                self.assertEqual(ref[key], one[key])
+                self.assertEqual(ref[key], full[key])
+            self.assertTrue(full["comparison_actions_match"])
+            self.assertEqual(ref["nonzero_zone_exposure"], full["nonzero_zone_exposure"])
+        self.assertGreater(sum(r["trim"] for r in rows[2::3]), 0)
+        probes = json.loads((here / "results/recovery.json").read_text())["rows"]
+        triggered = [row for row in probes if "step" in row]
+        self.assertEqual(len(triggered), 2)
+        for row in triggered:
+            self.assertGreaterEqual(row["min_first_room_flow_change_m3_s"], 0.)
+            self.assertGreater(row["net_electric_kwh_saved"], 0.)
+            self.assertEqual(row["net_person_degree_hours_saved"], 0.)
 
     def test_export_is_repeatable_and_loadable(self):
         with TemporaryDirectory() as tmp:
