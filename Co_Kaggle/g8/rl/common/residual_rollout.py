@@ -18,7 +18,7 @@ def _controller_type():
     return load_controller(23)
 
 
-def rollout_residual(task, *, config_path=None, compare_policy=None):
+def rollout_residual(task, *, config_path=None, compare_policy=None, observe_reward=None):
     """Score one policy on a shipped scenario or an explicit Gin config.
 
     The task contains (data_root, scenario, steps, seed, policy). The optional
@@ -67,7 +67,9 @@ def rollout_residual(task, *, config_path=None, compare_policy=None):
                     alternative = validate_action(compare_policy.apply(shadow, obs, shadow_nominal), spec)
                     agrees = all(np.array_equal(action[key], alternative[key]) for key in action)
                 obs, reward, terminated, truncated, _ = env.step(action)
-                _, response = env.get_reward_info_and_response()
+                info, response = env.get_reward_info_and_response()
+                if observe_reward is not None:
+                    observe_reward(info, response)
                 weighted = weighted_losses(response.normalized_productivity_regret,
                                            response.normalized_energy_cost,
                                            response.normalized_carbon_emission,
