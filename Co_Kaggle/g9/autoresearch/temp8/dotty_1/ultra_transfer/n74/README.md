@@ -1,0 +1,44 @@
+# n=74 / side 8.98: a tilt network must span both ways
+**No score offer.** This lane replaces another local angle sweep with a structural obstruction, followed by a bounded attempt to construct the required network. Reference S13 already certifies **71** squares below 8.98. None of the attempted spanning networks exceeded that.
+
+## Exact geometric result
+Let L=8.98, k=8 and choose parallel lines at spacing h=L/9+10⁻⁶=0.9977787778. Take a generic phase in (L−8h,h), which puts exactly eight probes through the box and avoids coincidences with tile edges. Do this independently for x and y. Seven adjacent probe gaps are internal in each direction.
+
+For a unit tile folded to bearing t∈[0,π/4] from its nearest axis, write w=cos t+sin t. Every probe family at this spacing gathers total chord length from that tile at least
+`min(1/cos(t), 2(w−h)/(w²−1))`
+for t>0, and at least 1 for an axis tile. The first expression handles a nearest-line plateau, where a strip intersects both parallel tile edges; the other is the sum of the two tail sections, or a lower bound if the second line misses. It decreases with w on [1,√2] because the derivative numerator is proportional to −w²+2hw−1<0. Both bound the contribution below by `c₀=2(√2−h)=0.83286956919…`. At these widths a tile meets at most two lines, and if two then they are adjacent.
+
+**At least 13 tilted tiles are needed.** Twelve tilted and 62 axis tiles contribute at least 62+12c₀, exceeding the total chord capacity of 8L=71.84. With exactly 13 tilted and 61 axis tiles the aggregate slack is
+`S=8L−61−13c₀=0.01269560052…`.
+Each axis tile meets at least one line and contributes 1 on each line it meets. Any double crossing would add 1>S, which is impossible; therefore each axis tile hits precisely one probe in each direction. At most eight entire axis chords fit on an individual probe. There are exactly three missing unit chords total relative to saturation across an entire batch.
+
+Link a probe to every tilted tile contributing positive chord length on that probe. A connected component that contains p probes, m missing axis chords and r tilted tiles must have
+`0 ≤ 0.98p + m − c₀r ≤ S`.
+The lower bound holds because all assigned tile contributions stay within the component; the upper bound follows because all components have nonnegative slack and collectively consume exactly S. A 30-decimal rational enclosure of √2 leaves only **(p,m,r)=(8,3,13)**. The smallest infeasible residual gap for any proper component is >0.0372. This rules out isolated tilted lobes and patches that fail to connect one entire direction, regardless of tilt angles and exact centers, within the minimum-tilt family. At least seven individual x bridges and seven individual y bridges are needed, so at least one tile must bridge both. From the same slack and the angle-dependent chord bound, all 13 must exceed 32° and at least 12 must exceed 35°. This is not a continuous packing bound for families using more tiles at larger tilts.
+
+**Shallow-angle tolerance and an alternative topology.** If w≤1+√(2(1−h)), then the chord bound is ≥1. This covers folded angles through ~3.9587°. Hence at least 13 tiles must exceed that threshold, not merely have nonzero numerical tilts. With exactly 13 such high-angle tiles classify each of the 61 shallow tiles by its dominant probe (assign an arbitrary side on ties), where it has chord at least ½. Define F across a prospective high-angle component to be the net shallow secondary chord flowing *into* it across its probe boundary: low tiles dominant outside it can lend chord, and tiles dominant inside it can send some away. If m=p·8−(dominant shallow assignments into that component), then
+`0 ≤ 0.98p+m−c₀r−F ≤ S`
+since the remainder is a subset of nonnegative chord surplus and unused capacity. A line supports at most 17 dominant chords, so m≥−9p, m≤8p with corresponding bounds on the complement. Rational enumeration over 1≤p≤7 implies **|F|≥0.01721741514** for any proper high-angle component. Thus if a design wants disconnected high-angle islands, it needs deliberate shallow straddlers with non-negligible cross-probe flow, not just low-angle numerical noise. Those shallow centers must lie in x or y bands of width at most w−h≈0.068873 midway between consecutive probes. Neither their existence nor successful packing is implied.
+
+An exact n74≤8.98 packing with 13 tilted tiles and any proper disconnected component would falsify the first theorem (assuming generic phases, positive chords, true unit tiles). A candidate with 13 high-angle tiles and a proper component receiving/sending less than 0.0172174 net shallow chord would falsify the tolerance extension. More than 13 high-angle tiles, or different connected continuous phases, are allowed by this work.
+
+## Analytical controls and bounded construction
+The analytical 5-square pinwheel, side 2+1/√2 plus a harmless decimal clearance, has four axis corner squares and one 45° central square. The tilted square intersects both probes in both directions. The integer test allows the true spanning component and disallows every proper component; direct decimal, float64 and pandas-reserialized route validations independently pass. As an explicit analytical negative for n74, split into tuples (4,1,6) and (4,2,7). The first has residual 0.98·4+1−6c₀≈−0.07722<0, so no centers or angles could realize that split. The independent enumeration checks all splits, not only this example.
+
+The construction intentionally tackles one extreme: every one of the 13 tilted tiles is a 45° double bridge. It derives bridge multiplicities and missing-nail counts from 1-D chord flows, lays down the rotated sites using both marginal degree sequences, and tries to pack the axis tiles around them. This is not a hardcoded strip, ring, or fixed axis grid: axis centers are free within the probe-ownership cells, and the continuous-phase ablation frees tilted centers inside the bridge intervals as well. The original seed phase assigns equal shares within each strip. Exact axis doors/holes are fed back to the assignment solver via finite-slot clauses. No candidate placement or angle is taken from a public archive.
+
+* Analytical flow generated 936 1-D profiles at n74. A bounded bank of 128 is paired, 96 paired tests. The simple post-hoc variant gets at most 61 individually possible axis slots but none with the correct hole rows/columns.
+* The joint-void version adds 2,816 geometric feedback clauses, based on fixed-tilt polygon overlays. It finds at most 60 individually possible axis slots and still no layout with the required 61. This is only tested assignment/pose pools, not a continuous exclusion.
+* Six continuous phase-release MIPs free the axis centers and the individual phases of every tilted tile for selected graphs. The final center LP and all three parser routes verify 52–54 tiles, best 54-tile side 8.6624614131. All six timed out optimizing optional axis count; their legal partial incumbents are not upper bounds. Both the fixed-phase and continuous-phase constructions recover the nontrivial pinwheel known gate; exact polished side 2.7071067953. S13 already has 71, so this is not a proposed candidate.
+
+The combination gives a research decision, not just a timeout: retire the sampled equal-phase all-double-bridge topologies; if retaining minimum high-angle count, try asymmetric single/double bridge combinations or introduce a deliberately placed shallow fractional bridge with the necessary capacity, not further unconstrained jittering. A broadly useful variant is to screen topology-varying seeds by exact connectedness and the global slack before running an expensive local fit.
+
+## Reproducibility
+Run from Co_Kaggle/g9. Uses Python NumPy, SciPy, pandas, GEOS C library and the checksum-pinned local v20 evaluator. The script constructs all geometry internally without reading S13 placement data.
+
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    python -m autoresearch.temp8.dotty_1.ultra_transfer.n74.transversal /tmp/n74.json --trials 96 --phase-models 6
+    python -m autoresearch.temp8.dotty_1.ultra_transfer.n74.transversal /tmp/n74-resumed.json --resume autoresearch/temp8/dotty_1/ultra_transfer/n74/receipt.json --phase-models 6
+    python -m autoresearch.temp8.dotty_1.ultra_transfer.n74.audit /tmp/n74-audit.json
+
+`posthoc_receipt.json` stores the preliminary variant; `receipt.json` stores the joint-void pass. `continuous_receipt.json` holds the six phase release outcomes using that earlier saved receipt (for records without a stored named hole pairing, the resume path selects the same-row/column pairing that covers the most observed impossible slots). Runtimes and incumbents from time-bounded MIPs may vary, so `audit.json` independently reads back the actual saved witnesses. No Kaggle upload.

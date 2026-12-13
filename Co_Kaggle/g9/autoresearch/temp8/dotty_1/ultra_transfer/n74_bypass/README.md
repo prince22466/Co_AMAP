@@ -1,0 +1,34 @@
+# n=74 / side 8.98: a shallow bridge bypasses the high-angle cut
+**No score offer.** The new mechanism demonstrably transfers chord length across an otherwise disconnected high-angle network, but the best of four built topologies fits only **55** squares. S13 already certifies 71 below 8.98. All audited sides are local pinned v20 group results. No public packing coordinates, GitHub writes, or Kaggle upload.
+
+## Construction and hard controls
+Use the near-unit probe lattice and phase from the prior n74 experiment. Here the census is **13 high tiles at 45°, one shallow tile at 3.6656790119°, 60 axis tiles**, with four empty probe intersections. Pick a vertical gap and forbid any high tile from crossing it. The high-tilt graph remains connected on each side in x and is connected in y. A shallow square cuts **both tails** on the two probes adjacent to the missing gap, while in y it crosses a single probe on its plateau. High tiles can be singleton or double bridges in either dimension; all controlled cases use singleton highs. These are actual nonzero continuous chords, not numerical little moves. The shallow angle is specified exactly via rational half-angle parameter q=4/125 (cos=(1−q²)/(1+q²), sin=2q/(1+q²)), and contributes 1.00479785773 total vertical chord and 1.00205009930 horizontal chord, legal within the earlier slack budget.
+
+For each projection solve an inexpensive mixed-integer profile to allocate high singletons, high bridges and missing axis chords. Independently validate the integer profile *before any 2-D fit*. Each probe prefix determines the residual mass lent by the only high bridges crossing the last gap, or by the shallow tile at the deliberately disconnected gap. Verify all corresponding capacity inequalities at both exact rational bounds for c₀=2(√2−h); they are affine in c₀ so this checks the whole interval. This produces 125 x and 144 y profiles. A matched no-shallow control fails all 392 proper component cases via exact rational arithmetic: a disconnected high component cannot absorb its quantized axis allotment. The positive n=5 analytical pinwheel and fitted control remain valid on all three parser routes (best fitted **2.7071067953**).
+
+For each tested x/y profile choose non-uniform shares for each bridge strip while **preserving the total chord in that strip**. Jointly match x and y role instances to make the fourteen special tiles, forbid shallow/high or high/high overlap, and pair the four required empty-nail labels with matching row/column counts. An initial run before encoding singleton wall feasibility (stored separately) paired none. The revised 192 trials produce four paired arrangements. Raw independent polygon clipping confirms the selected two-component x graph, full y graph and shallow chord crossing for every one. The best release has **0.56685 and 0.43795** shallow chord on opposite sides, while the other thirteen angled squares leave that gap unlinked. It uses two one-probe high tiles in each direction.
+
+## Lower witnesses and exact conditional upper obstruction
+First fix the special centers and permit all candidate axis centers within their probe ownership rectangles. Then release **all special centers**, including the shallow tile, while holding bearings, declared singleton/double presence and hole pairing. In this second fit use continuous special positions, affine line-chord budgets and full pair SAT. Optional axis squares provide lower witnesses if all sixty can't be packed. LP polish only reduces legal reported side; the independently audited raw witness preserves the phase construction.
+
+| Fixed profile index | Fixed pose legal count | Joint released count / polished side | Exact slot cap in the full-target interval relaxation |
+|---|---:|---|---:|
+| (62,78) | 51 | 54 / 8.5679512864 | 67 |
+| (80,8) | 50 | **55 / 8.5438621159** | 64 |
+| (93,72) | 48 | 54 / 8.74110732897 | 70 |
+| (95,138) | 51 | 52 / 8.6249624658 | 71 |
+
+The cap in the last column is **not the optimized packing cardinality**. It proves these four exact incidence/void families cannot reach 74, even with arbitrarily chosen centers inside the declared phase roles. In the proof assume the full 60 axis assignments exist. The available chord residual on each line is then known. For a prefix the summed share of its crossing bridges (or the shallow crossing at the high-angle cut) lies in a tight interval by subtracting the minimum known complete chord contributions and the globally bounded surplus. Convert those intervals into rational bounds for the individual center coordinates with rational √2 enclosure. A fixed axis center is definitely blocked if it falls in a convex region that collides with some nonaxis tile for **every** center inside that tile's permitted rectangle. Construct these invariant regions with exact SAT support inequalities, then certify coverage of axis center rectangles by recursive exact rational subdivisions. Strict inequalities certify interior overlap, not mere contact; an unresolved rectangle is never counted against the candidate. The resulting caps of 67/64/70/71 match a separately computed guarded LP/GEOS screen. Because the derived intervals assume the full 60 assignments and the specified incidence and hole labels, this does not exclude other hole choices, shallow yaw within other families, arbitrary packings, or a relaxed subset using different line budgets. Solver statuses and floating dual bounds are recorded separately and are not used in the rational proofs.
+
+The mechanism passed; the four incidence/void topologies fail. Do not spend more continuous restarts on them. If continuing with exactly thirteen 45° highs, use a genuinely different graph and empty-nail matching (or more shallow bridge degrees of freedom), and screen it with the rational prefix-and-slot proof before any fit. Packings using more than thirteen high-angle tiles remain open.
+
+## Reproduce from Co_Kaggle/g9
+ Requires NumPy, SciPy, pandas, GEOS C library and the checksum-pinned local v20 evaluator. Uses no repository placement coordinates.
+
+    export PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+    python -m autoresearch.temp8.dotty_1.ultra_transfer.n74_bypass.design /tmp/bypass.json --trials 192 --fit-models 8
+    python -m autoresearch.temp8.dotty_1.ultra_transfer.n74_bypass.release /tmp/bypass.json /tmp/bypass-released.json --seconds 6
+    python -m autoresearch.temp8.dotty_1.ultra_transfer.n74_bypass.exact_slots /tmp/bypass.json /tmp/bypass-exact.json
+    python -m autoresearch.temp8.dotty_1.ultra_transfer.n74_bypass.audit autoresearch/temp8/dotty_1/ultra_transfer/n74_bypass
+
+Runtime caps can change sampled incumbents. The independent audit checks the actual saved decimal witnesses via direct CSV, float64 and pandas-reserialized CSV; it also replays all rational slot certificates and reconstructs physical chords by intersecting tile polygons edges with the chosen lines.
