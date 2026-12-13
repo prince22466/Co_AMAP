@@ -51,3 +51,5 @@ feedback-only actors. Stress modes are local counterfactuals, not Kaggle
 settings. Use no `--case` or `--steps` for the full stock panel. The gate
 should be judged on paired total loss, per-case comfort, and whether
 observed savings survive a changed plant and seeds.
+
+[Paired pilot and Fairbanks ablation](PILOT.md).
