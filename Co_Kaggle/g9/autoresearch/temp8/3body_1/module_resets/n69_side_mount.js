@@ -1,4 +1,18 @@
 /*
+Scoped upright repayment bound (not for arbitrary angles): retain only
+the T3 at each corner (24), four full mouths (20), and the central
+3x3 diamond (9), for 53 held. For a return upright whose center is in
+the SW quadrant, lower-left (x,y) in [0,3.9]^2. If x>2 then its
+x interval intersects the retained mouth-U x slab [3,4], so it must
+clear the two held y intervals [0,1] and [1.66,2.66]. Thus y>=2.66;
+symmetry yields both x,y>=2.66. Its interior then meets the core at
+coordinates arbitrarily close to (max(3.35,x),max(3.35,y)), impossible.
+So x,y<=2; the T3 forces x,y>=1 and not both strictly below2.
+Only three distinct LL floor labels per quadrant; distinct upright
+squares cannot share one. At most12 such returns, 65 attained by
+the checked 36-corner variant. Mixed-bearing replacements remain open.
+*/
+/*
 Source-free n69 side mount control, exact n65 at W=8.800.
 Four 3x3 upright corner grids and central 3x3 diagonal grain give 45.
 Each of four side mouths takes 4 upright units plus one diamond:
