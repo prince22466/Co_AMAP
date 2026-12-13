@@ -28,7 +28,7 @@ have transverse offset <.5. Own SAT then needs a longitudinal difference
 >=.5+.5/c, c the larger absolute orientation component. Both directions
 need u,v>=5-a+.5(1/c-1), while wall u+v<=U+1-c; no solution by c+1/c>=2.
 Left endpoint forces u<-2.772 and x<.998, then first wall tooth gives
-y>=4.5, v>2.247, and x>=.5 gives v<2.705. Hence |v-v_i|<.5 and again
+y>=4.5, v>2.2467, and x>=.5 gives v<2.704. Hence |v-v_i|<.5 and again
 >=.5+.5/c separation. Account for the first T4 tooth with x+y>=4+2dc
 (using its bottom vertex or the chord on x=1 if that vertex protrudes).
 Thus u>=-a-(1-c); maximum width credit over pure D <=1.5-c-.5/c<=.085787
