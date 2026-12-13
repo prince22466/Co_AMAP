@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,6 +10,7 @@ import unittest
 import numpy as np
 
 from ..common.simulator import load_controller, validate_action
+from ..common.transfer.benchmark import notebook_policy
 from ..p8.test_p8 import base
 from ..p10.checkpoint import load_policy as load_p10
 from . import evaluate
@@ -57,6 +59,14 @@ class TankTests(unittest.TestCase):
         supply = .7 * np.mean(obs[2:4]) + .3 * obs[4]
         self.assertAlmostEqual(new[1] * (349 - supply), old[1] * (350 - supply), places=5)
 
+    def test_submission_code_matches_export(self):
+        def code(path):
+            cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
+            return ["".join(c["source"]) for c in cells if c["cell_type"] == "code"]
+
+        submission = evaluate.HERE.parents[1] / "submissions/submission-nb - Version 41.ipynb"
+        self.assertEqual(code(submission), code(evaluate.HERE / "results/p11.ipynb"))
+
     def test_gateway_parity(self):
         meta = dict(
             n_continuous_action=9, n_discrete_action=2,
@@ -82,8 +92,8 @@ class TankTests(unittest.TestCase):
             notebook = load_controller(23, path=path)(meta, spec)
             with self.assertRaises(ValueError):
                 export(path)
-        submission = evaluate.HERE.parents[1] / "submissions/submission-nb - Version 41.ipynb"
-        version41 = load_controller(41, path=submission)(meta, spec)
+        # Follow the policy selected by the final Kaggle cell.
+        version41 = notebook_policy(41)(meta, spec)
         for tank in (350, 347, 346.5, 349, np.nan):
             obs = np.array([1, 1, 291, 294, 255, tank, 3], np.float32)
             expected = local.apply(b, obs, b.get_action(obs))
@@ -101,6 +111,15 @@ class EvaluationTests(unittest.TestCase):
         for bad in (rows[:-1], rows[::-1], rows[:-1] + [dict(rows[-1], steps=1728)]):
             with self.assertRaises(ValueError):
                 evaluate.report(bad)
+
+    def test_acceptance_at_twenty_percent(self):
+        baseline = json.loads(evaluate.REFERENCE.read_text(encoding="utf-8"))["rl"]
+        target = 0.8 * (math.fsum(row["mean_loss"] for row in baseline) / len(baseline))
+        for loss, passes in ((target, True), (target + 1e-10, False)):
+            rows = [dict(row, model="p11", mean_loss=loss,
+                         loss_components=dict(comfort=0., energy=loss, carbon=0.))
+                    for row in baseline]
+            self.assertEqual(evaluate.report(rows)["meets_20_percent"], passes)
 
     def test_published_results_and_inputs(self):
         stored = json.loads((evaluate.HERE / "results/full.json").read_text(encoding="utf-8"))

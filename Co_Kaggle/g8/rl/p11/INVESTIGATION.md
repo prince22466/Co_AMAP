@@ -161,3 +161,27 @@ separate pump electricity and tank recharge cost in those two episodes.
 
 The local panel contains development cases and only one seed per scenario.
 No hidden leaderboard or equipment test was performed.
+
+## 6. Verify Version 41 against the evaluated controller
+
+During review I ran the submitted notebook policy alongside P11 on the
+same observations, starting each with fresh state. Both discrete and
+continuous action arrays matched exactly at all 5,184 decisions. Each
+case ran for 1,728 steps through the common simulator rollout.
+
+| Case | Seed | P11 loss | Matching decisions |
+| --- | ---: | ---: | ---: |
+| Building 7 Fairbanks | 64 | 0.00277319 | 1,728 |
+| Building 7 Singapore | 66 | 0.00568464 | 1,728 |
+| Building 8 Fairbanks | 69 | 0.00716914 | 1,728 |
+
+The two Fairbanks P11 runs and an independent P10 run on seed 64
+reproduced the archived six-day component losses exactly. I also checked
+that the full report contains the original 42 P10 rows unchanged and
+recomputed both panel means. The full runs used separate installations.
+Their runtime fingerprints differ, and the input hashes include absolute
+paths. The replays check selected cases only.
+
+The [tests](test_p11.py) compare both executable cells with the generated
+export and follow the policy named by the final server call in the local
+harness. They do not connect to Kaggle.
