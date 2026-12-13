@@ -14,7 +14,7 @@ is not known. See the [submission record](../../submissions/submission_records.m
   298.71 K. P12 tests lower shared supply temperatures and uses local
   reheat where needed. It switches only if the wrong-direction zone
   improves and no zone's predicted band violation worsens by more than
-  0.02 K. For cooling-only loads it tests *warmer* supply at unchanged
+  0.02 K across three estimated return-air temperatures. For cooling-only loads it tests *warmer* supply at unchanged
   airflow and outside-air fraction, requiring non-increasing chiller,
   valve and reheat loads in the dispatch model.
 - **P11:** requesting 310 K while measured water is near 350 K reduces the
@@ -59,5 +59,12 @@ accounting; `instantaneous` disables the boiler's rate-limited response
 and leaves the stock meter in place. These are diagnostics, not claims
 about Kaggle's evaluator. Partial runs cannot establish a full score gain.
 Use `--plant stock` with no `--case` or `--steps` for the full 42-case
-reference panel; use separate, preselected new seeds or buildings for transfer.
+reference panel. An explicit `--simulator-seed` changes the simulator's occupancy
+and convection RNGs (and requires both overrides to occur); `--seed-offset`
+changes only Python/NumPy global setup seeds and is **not** an independent
+occupancy/convection replicate. Add `--gateway` to require V40/V41/V42
+notebook actions to match the corresponding local policies step for step.
+Use separate, preselected new seeds or buildings for transfer.
 Compare paired losses and comfort by case before recommending submission.
+
+See the [paired plant pilot](PILOT.md) for what has actually been measured.
