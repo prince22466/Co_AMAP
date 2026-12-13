@@ -40,11 +40,14 @@ for d in (lo, hi):
     for delta in (d, (1+d)/2):
         peak = delta + 1 - 2*d
         need(peak < d and delta + peak < 1+d)
-        need(2 + 2*d - 2*delta >= 1+d)        # baseline
-        need(1 + 3*d - 2*delta >= 2*d)        # bonus, before adding q
-        need(2*(1+d) >= 4*d)                  # r=1
-        need(2*(1+d) + 2 - delta >= 6*d)      # r=2
-        need(2*(1+d) + 2*(2-delta) >= 8*d)    # r=3; slope 2-2d>0
+        C, D = 4*d - 2*delta, 1 + d
+        need(C > 0 and C >= D - delta)       # mixed axial route, offset cancels
+        need(1 + 3*d - 2*delta >= 2*d)        # no recess
+        need(1 + C/2 >= 2*d)                 # recess, distinct gaps
+        need(peak <= d)                    # axial end-cap charge
+        need(D + 2*d + 2 - delta >= 6*d)      # r=2, at least one D route
+        need(2*C + 2 >= 6*d)                  # r=2, two axial routes
+        need(2*D + 2*(2-delta) >= 8*d)        # r=3; slope 2-2d>0
         need(2*d*2 - (2+d) == 3*d - 2)        # endpoint r=1, saving decreases
     need(8+d >= max(2+9*d, 12*d))
     need(2 + 18*d >= 14 + d and 2 + 18*d <= 14 + (1+d)/2)

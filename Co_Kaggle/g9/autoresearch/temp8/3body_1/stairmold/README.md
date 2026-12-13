@@ -40,32 +40,46 @@ tips. Taking the smallest clearance over [U−d,U+d] gives
 
        |V| ≤ δ−d + max(0,1−d−dist(U,G)).
 
-2. **Pair costs.** Two diamonds need center separation X=|ΔU|≥2d
-since their maximum |ΔV|≤2(δ+1−2d)<2d. For a mixed pair the
-separating axes require X≥1+d or |ΔV|≥1+d or X+|ΔV|≥2+d.
-The middle choice is impossible since |ΔV|≤2δ+1−2d<1+d.
-In the last choice the baseline part of the diamond bound gives
-X≥2+2d−2δ≥1+d when there is no recess bonus. With a bonus let
-q=|Uₐ−Gᵢ|+dist(Uᵦ,G), with a upright, b diamond. The inequalities
-give X≥1+3d−2δ+q≥2d+q. Thus the nearest gap cannot be i
-(which would give X≤q). Distinct gaps give X≥2−q. Adding yields
-X≥1+d again.
+2. **Pair costs.** Two diamonds must have X=|ΔU|≥2d because their
+maximum |ΔV|≤2(δ+1−2d)<2d. Write D=1+d, R=δ+1−2d, C=4d−2δ.
+The mixed-pair SAT conditions are X≥D or |ΔV|≥D or
+**X+|ΔV|≥1+2d**. The second is impossible because δ+R<D.
+For the third, write P=|Uₐ−Gᵢ| for the upright. In all cases this
+route forces X≥C+P. Without a recess bonus it forces the stronger
+X≥1+3d−2δ+P≥2d. With a recess bonus write Q=dist(Uᵦ,G) for the
+diamond; the condition is then X≥C+P+Q. The two gap indices must
+differ (otherwise X≤P+Q); hence also X≥2−P−Q. Averaging gives
+X≥1+C/2≥2d. Thus every mixed pair pays 2d or more. The case X≥D
+may provide extra slack, but **not every mixed pair individually
+pays D**.
 
 3. **Runs.** Sort by U. Uprights occur in increasing index order.
-There must be a diamond since N>k. Between consecutive diamonds:
+There must be a diamond since N>k. Between consecutive diamonds,
+r intervening uprights must pay separation ≥2d(r+1):
 
-   | Intervening uprights r | Lower bound on diamond separation | Why it is ≥2d(r+1) |
-   |---|---|---|
-   | 0 | 2d | Diamond pair |
-   | 1 | 2(1+d) | d≤1 |
-   | 2 | 2(1+d)+2−δ | One coordinate advances ≥1, the other ≥1−δ; δ≤4−4d |
-   | ≥3 | 2(1+d)+2(r−1−δ) | The index span is ≥r−1; δ≤3(1−d)≤r(1−d) |
+   * r=0 follows from the diamond pair bound.
+   * r=1 pays ≥2d at each end.
+   * r=2: if at least one endpoint takes X≥D, the total is at least
+     D+2d+2−δ≥6d, since one coordinate between the uprights advances
+     ≥1 and the other ≥1−δ. Otherwise each mixed pair pays C plus its
+     upright's offset P or P′; the internal advance in U is at least
+     2−P−P′, so the total is at least 2C+2≥6d.
+   * r≥3: for each endpoint X−P≥D−δ, using either X≥D and P≤δ,
+     or X≥C+P and C≥D−δ. The index span is at least r−1, so total
+     separation is at least 2D+2(r−1−δ)≥2d(r+1).
 
    From either end, r=0 uprights cost at least 2d to the first
-   diamond center. If r≥1, the last upright center is at least 2r−1
-   from the corner in U, so the cost is ≥2r+d. Relative to 2d(r+1)
+   diamond center. If r≥1, the last upright has center
+   Uₐ≥2r−1+|Vₐ| in the end's inward coordinates. The X≥D route
+   yields Uᵦ≥2r+d. The axial route yields
+   Uᵦ≥Uₐ+1+2d−|Vₐ|−R≥2r+2d−R≥2r+d. Relative to 2d(r+1)
    the largest saving is 3d−2, at r=1. Summing from both walls gives
    2W≥2d(N+1)−2(3d−2)=4+2d(N−2), as claimed.
+
+**Correction:** An earlier proof used 2+d rather than 1+2d for
+the last mixed SAT condition. The corrected argument above charges
+some mixed gaps across a whole run instead. The attained layouts,
+scope, width threshold, and score status are unchanged.
 
 **Replay.** Run `python check.py | cmp - receipt.json` here. Optional
 `python check.py ../../.. | cmp - receipt.json` also verifies the pinned
