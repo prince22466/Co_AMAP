@@ -175,6 +175,24 @@ class HorizonTest(unittest.TestCase):
             self.assertGreater(row["net_electric_kwh_saved"], 0.)
             self.assertEqual(row["net_person_degree_hours_saved"], 0.)
 
+    def test_transfer_is_the_same_frozen_policy(self):
+        results = Path(__file__).parent / "results"
+        development = json.loads((results / "rebalanced.json").read_text())
+        transfer = json.loads((results / "transfer.json").read_text())
+        self.assertEqual(development["inputs"]["p14_sha256"], transfer["inputs"]["p14_sha256"])
+        prior = {row["scenario"] for row in development["rows"]}
+        self.assertEqual(len(transfer["rows"]), 9)
+        for ref, full in zip(transfer["rows"][::3], transfer["rows"][2::3]):
+            self.assertNotIn(full["scenario"], prior)
+            self.assertEqual(full["mode"], "stock")
+            self.assertEqual(full["steps"], 864)
+            self.assertEqual(full["model"], "p14")
+            self.assertEqual(ref["model"], "v40")
+            self.assertTrue(full["comparison_actions_match"])
+            for key in ("scenario", "seed", "simulator_seeds", "steps", "mode", "occupied_zones",
+                        "nonzero_zone_exposure"):
+                self.assertEqual(ref[key], full[key])
+
     def test_export_is_repeatable_and_loadable(self):
         with TemporaryDirectory() as tmp:
             a, b = [Path(tmp) / (name + ".ipynb") for name in ("a", "b")]

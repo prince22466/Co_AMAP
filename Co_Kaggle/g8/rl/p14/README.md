@@ -88,6 +88,23 @@ Neither pulse reduced measured room airflow on the intervened step. Neither
 changed gas use or occupied exposure over that hour. Singapore never triggered.
 Two pulses establish neither universal calibration nor a full-episode gain.
 
+## Transfer check: effectively flat
+
+The [frozen controller](results/transfer.json) also ran with stock metering
+on three other building/weather pairs for 864 steps each, simulator seeds
+726391/726392. B2 Atlanta and B8 Phoenix tied V40 exactly. B7 Phoenix
+selected 10 trims, saving only 0.00505 kWh and 0.000448 simulator kg carbon
+in three days. No occupied room's exposure or peak changed. The notebook
+matched the local controller on all 2,592 observations. These are other local
+windows, not unseen Kaggle buildings. The controller, seed, weather and
+meter comparisons do not isolate what caused the weak transfer.
+
+**Do not promote.** Require repeated material kWh and carbon savings with
+no worse occupied exposure or peak in any room over full independent
+episodes. A next test should vary the fraction of cool rooms already at
+their damper floor. When every room needs active cooling, warmer supply
+typically requires more fan work and the gain can disappear.
+
 ## Reproduce
 
 From the repository root, with the G8 simulator dependencies installed:
