@@ -82,12 +82,15 @@ class TankTests(unittest.TestCase):
             notebook = load_controller(23, path=path)(meta, spec)
             with self.assertRaises(ValueError):
                 export(path)
+        submission = evaluate.HERE.parents[1] / "submissions/submission-nb - Version 41.ipynb"
+        version41 = load_controller(41, path=submission)(meta, spec)
         for tank in (350, 347, 346.5, 349, np.nan):
             obs = np.array([1, 1, 291, 294, 255, tank, 3], np.float32)
             expected = local.apply(b, obs, b.get_action(obs))
-            actual = validate_action(notebook.get_action(obs), spec)
-            for key in actual:
-                np.testing.assert_array_equal(actual[key], expected[key])
+            for policy in (notebook, version41):
+                actual = validate_action(policy.get_action(obs), spec)
+                for key in actual:
+                    np.testing.assert_array_equal(actual[key], expected[key])
 
 
 class EvaluationTests(unittest.TestCase):
