@@ -1,0 +1,15 @@
+# Cold constant-area size swaps: genuine legal device, no qualifying transfer
+
+Inspired by the swap Monte Carlo idea for polydisperse systems ([Berthier et al., PRL 2016](https://doi.org/10.1103/PhysRevLett.116.238002)). The paper treats hard spheres and does not establish anything about square packing. Here the two proxies in each pair have rational sides (1−t²±2t)/(1+t²), with squared sides summing to **two exactly** throughout the six-stage schedule. Every snapshot therefore represents material area n; some squares are strictly bigger than unit. Preserve the same multiset in the enabled and frozen-identity arms. Poses are generated cold, not from S13.
+
+Cold n11/n18: 12 matched seeds per count, each with a separate always-unit arm, fixed size-identity quench arm, and nonlocal size-swap arm. All arms get the same 6 target-side full SAT objective refits (iteration caps 62/62/62/62/62/140) and 6 terminal separation LPs with free centers, same cold inputs, RNG proposals, container schedule and maximum refit allowance, not a claim of equal realized wall-clock time. At each positive-dispersion stage, expand legal configurations that fit into a common box ceil(target)+.37 and propose from the same 48 pairs. The enabled arm accepts up to 3 nontrivial legal distant swaps of labels, separated by > one-third of the box; all final sizes are really 1. This is a heuristic identity-swap quench, not equilibrium sampling. A label exchange is accepted if the configurations immediately before and after are legal; it does not assert a continuous animation exchanging the two sizes. Intermediate optimizer trial poses are not claimed legal. Every accepted proxy event is replayed with rational conservative SAT/wall bounds; radius labels are checked across stages.
+
+| test | unit | constant area, fixed sizes’ identities | constant area, swapped identities |
+|---|---:|---:|---:|
+| n11 <3.98 | 2/12, 3.933394098 | 0/12, 3.981079192 | 1/12, 3.978302839 |
+| n18 <4.98 | 0/12, 4.999990838 | 0/12, 4.980237683 | 0/12, 5.000001600 |
+
+All 72 end files with true unit squares pass pinned v20 on raw decimals, round-trip pandas and default pandas. Best n11/n18 outside S13 3.877083590 / 4.822875656; no production experiment and no score offer. At n11/n18 178/174 legal proxy swaps were actually executed; respective worst certified absolute SAT-or-wall margin .000466788665 / .000201214867. Gate failed despite active, nonzero moves. In the separate positive control a size swap between distant cages permits the smaller traveler to cross a 0.900003-wide aperture then restore to unit on the other side. Its original 721/629 width cannot cross even if rotated because every central chord is at least the side. The final six-unit corridor fixture is a mechanism test, not a competitive packing.
+
+Replay in this folder: OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=../../../local_replay python replay.py ../../../s13.csv
+To regenerate blind search in a new directory containing control.py and experiment.py: run python control.py, then experiment.py 11 3.98 and experiment.py 18 4.98 under one BLAS thread. No held-out records or coordinates as input.

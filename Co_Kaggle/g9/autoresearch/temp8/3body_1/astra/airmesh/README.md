@@ -1,0 +1,19 @@
+# Compress the triangulated air between rigid squares: helps paired starts but never beats grid
+
+**Representation and guarantee.** Triangulate only the empty polygonal region bounded by the outer square and the actual tile boundaries. The GEOS constrained Delaunay routine (3.13.1 on generator host) adds no geometric sites in these runs: each vertex is a real tile corner or outer corner. The material squares always have their four native vertices rigidly determined by (x,y,angle). No moving void anchors, assigned cells or split tiles. For a fixed connectivity, move poses and box side with a first-order signed-area LP and check nonlinear oriented doubled areas before accepting a step. Recompute the air triangulation every third step at the **identical actual poses**; the comparison computes it too but does not replace its initial connectivity. No topology change is treated as a physical move or a valid straight-line path between iterates.
+
+**Why positive area is useful.** Fill each four-sided rigid tile with its two consistently oriented triangles. In the abstract oriented triangulation of the disk, interior directed edges occur exactly once in both directions; uncancelled edges form only the simple CCW outer boundary. For any point off this finite edge set, the sum of winding numbers over all triangles therefore equals the winding number of the outer boundary: one inside, zero outside. If all triangle areas are strictly positive, each triangle covering that generic point contributes +1. Thus two triangle interiors cannot overlap and no tile interior crosses the box. The signed-area test by itself is insufficient without correct incidence/boundary; conversely a valid remesh is not a packing improvement. The receipt independently reconstructs true square corners to rational enclosures from the final original CSV decimal strings, checks orientation/incidence of each stored terminal mesh (tiny independent box padding .002, not the scored side), and the actual v20 metric scores the unpadded CSVs on all three original parser routes. Padding only keeps boundary collinearity out of the triangulation replay.
+
+**Manufactured mechanism.** Two axis-aligned squares at opposite positions on a radius-1.05 semicircular orbit exchange positions in side 3.8. Continuous SAT clearance is ≥1.05√2−1. Over 65 sampled snapshots, keeping the initial mesh produces an inverted face (minimum signed doubled area −4.34), whereas fresh true-domain triangulations at exactly the same poses all remain nonfolded (minimum .35; nine distinct meshes). These are not nine physical packings discovered by an optimizer.
+
+**Blind matched tests.** 12 identical cold point/angle seeds per count, inflated until strictly separated, no S13 records read by the generator. Each arm gets the same 80 LP slots and same small regularization, trust regions and objective jitters. After finishing, a microscopic outward center guard precedes original CSV scoring; no other postprocessing. All 48 full layouts pass on all three pinned v20 routes.
+
+| cold gate | changed vs unchanged connectivity | best saved fixed | best saved remeshed | hit count |
+|---|---:|---:|---:|---:|
+| n11 <3.98 | 8/12 wins; 91 graph changes | 4.000002536 | 4.000002865 | 0/12 in both |
+| n18 <4.98 | 9/12 wins; 176 graph changes | 5.000003415 | 5.000003265 | 0/12 in both |
+
+These results do not improve S13 (3.877083590 and 4.822875656). No production follow-up or score change.
+
+Replay from this folder: OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=../../../local_replay python replay.py ../../../s13.csv
+To regenerate from scratch in a fresh directory, copy experiment.py, mesh.py and replay.py, run experiment.py 11 3.98 and experiment.py 18 4.98, then replay.py <S13.csv> --gen. Generating new connectivity needs libgeos_c with constrained Delaunay, whereas static receipt and original geometry verification do not.

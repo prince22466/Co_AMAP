@@ -1,0 +1,1 @@
+Extract `evidence.tgz` here with `tar -xzf evidence.tgz` to reconstruct `out/`, including the result, audit, and CSVs linked in the README. Archive SHA-256 `4aabf50f054441deb3a3f5c00289888cd22a9f37a2e36972087bfca866b4bf11`. Then run `sha256sum -c checksums.txt` and the README verification steps.

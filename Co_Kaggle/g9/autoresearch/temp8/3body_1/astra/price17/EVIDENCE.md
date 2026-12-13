@@ -1,0 +1,1 @@
+Extract the frozen data with `tar -xzf evidence.tar.gz` from this directory, then run `sha256sum -c checksums.txt`. The archive contains only data under `out/`. Use `sh run.sh out audit` in the documented paired research checkout to independently verify the stored endpoints without another solve.

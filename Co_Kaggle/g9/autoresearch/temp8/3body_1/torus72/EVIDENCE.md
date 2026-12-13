@@ -1,0 +1,1 @@
+Extract `evidence.tgz` here with `tar -xzf evidence.tgz` to reconstruct `out/`. Archive SHA-256 `3a01568aa4851e8ba23d7bdce888f76efb569077989de6cf852288b4e7658333`. Then run `sha256sum -c checksums.txt` and `./run.sh out audit` using the pinned adjacent metric modules. The locally compiled kernel is not included in the archive and is not required for static replay.

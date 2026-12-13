@@ -1,0 +1,1 @@
+Extract `evidence.tgz` here with `tar -xzf evidence.tgz` to reconstruct `A.json` and `B.json`. Archive SHA-256 `04e3932b87789ff5687d7517e17c1ff4f66d6883cdbf282ea5f1133736748d1c`. Then run `sh check.sh <root-containing-autoresearch/common>` as described in the README. No optimizer runs during replay and none of these states is a competition candidate.

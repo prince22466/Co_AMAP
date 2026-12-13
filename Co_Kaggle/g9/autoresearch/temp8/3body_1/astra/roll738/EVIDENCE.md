@@ -1,0 +1,1 @@
+Before running the README's audit commands, extract the frozen original receipts with `tar -xzf evidence.tar.gz` from this directory. The archive contains only receipt, source-derived and witness data under `out/`, no executable or log. Run `sha256sum -c checksums.txt` after extraction.

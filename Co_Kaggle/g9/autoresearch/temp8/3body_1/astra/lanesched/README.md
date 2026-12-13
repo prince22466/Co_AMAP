@@ -1,0 +1,20 @@
+# Two-axis interval scheduling: blind controls pass, n57 does not
+For a unit square at bearing a let c=|cos a|, s=|sin a| and h=(c+s)/2. Any transverse line at distance strictly below b=h−cs from the center has chord length ≥1. Indeed, the central plateau has length 1/max(c,s), and in the sloping region length is (h−distance)/(cs). An upright tile has unit chords throughout its open band. In a box L<k there cannot be k strictly overlapping bands on either axis: each would contribute a length ≥1, with disjoint interiors on the common line. Open interval graphs can be colored with at most k−1 tracks by earliest-ending-first interval partitioning (release ties before starts). This is only a necessary condition, not a way to certify a packing.
+
+**Protocol.** Six cold seeds (1001–1006) per size; coordinate choices and saved search paths do not read S13. Four initial schedule proposals and 48 nonlocal rank/track updates per initial schedule, prefiltering infeasible 1-D assignments before any polygon optimizer; retain 3 distinct starts. Both schedule arms start from exactly the same projected points: either maintain ranks through the 160-step soft physical relaxation and enforce exact ranks in the final fixed-bearing separating LP, or drop all ranks. Raw arm starts from the same cold sample, performs the same number of cheap x/y slot permutation and jitter screens without any track constraint, and receives the same number of 160-step physical refits and terminal LPs. Initial decomposition quality, refit legality, and side are different measurements.
+
+**Winners by arm (true v20 side; gate hit count/6):**
+
+| count | gate | raw baseline | generated then dropped | retained |
+|---|---:|---:|---:|---:|
+| 11 | 3.980 | 3.9808872330 (0) | 3.9790240192 (2) | 3.9779865293 (1) |
+| 18 | 4.980 | 4.9709426699 (3) | 4.9644519864 (5) | 4.9703553205 (5) |
+| 57 | 7.993 | 8.1270742659 (0) | 8.3864976374 (0) | 8.6864827321 (0) |
+
+All 54 per-seed chosen layouts pass all three independent parser routes. Nine arm winners additionally get a strict rational SAT margin check. For n57 both raw and drop-rank winners have eight overlapping chord bands on both axes, whereas the retained winner is properly 7-colorable on both axes. It is *less dense*, not closer to a score win; neither control beats S13. Strict own-count n57 gate 8, not reached. No submission.
+
+**Conditional lower bounds.** For each top n57 case choose the nearest signed separating face for every pair; freeze only those faces and the bearings. Give all centers absolute freedom in a box of side at most 9, with no schedule constraints. The stored sparse dual for the relaxed linear inequalities establishes lower sides 8.126962248 (raw), 8.319208215 (drop), 8.631620851 (retained), hence moving centers alone within these faces cannot cross 8. Quantize signed normal components to 1e−12 absolute; at center-component difference ≤9 this gives projected error <18e−12, and support error <3e−12. Lower the integer RHS by 30e−12; for walls lower by 2e−12. For Gz≥b, checked multipliers y≥0 and 0≤z_i≤9, the bound is y·b+9Σmin(c_i−(Gᵀy)_i,0), checked with exact integers. This makes no claim about changing faces/angles or other layouts.
+
+**Replay:** from this folder `PYTHONPATH=../../../local_replay ./check.sh ../../../s13.csv`. Source SHA is checked. Combined stdout is the sealed result; exact left/right endpoint touching synthetic tests included. To reproduce search from scratch in a new empty directory containing the four generator .py files, run experiment.py for 11 3.98, 18 4.98, 57 7.993 under the thread settings in check.sh. No target coordinates are supplied.
+
+Post hoc: the additional half-width for a chord ≥1/q is h−cs/q. The tier-depth check uses strictly *inward* rational bounds; these are cross-sectional guarantees at the saved poses, not reasons to rerun or to exclude other layouts. At the 7.993 target, q=4 permits at most 31 concurrent quarter-unit chords. The retained n57 has at least 32 on x (31 y) even as its whole-chord 7/7 schedule succeeds.
