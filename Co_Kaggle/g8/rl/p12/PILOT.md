@@ -33,3 +33,19 @@ P12, rerun the full 42-case stock comparison, then confirm on preselected
 occupancy/convection seeds and other buildings. Compare case-level
 comfort and record all regressing cases. Do not select on the default
 boiler meter alone.
+
+## Seed and gateway smoke check
+
+On a separate 320-step Fairbanks prefix with the measured-supply meter,
+we explicitly set the occupancy and convection RNG seeds to 184271 and
+184272. Each of V40, V41, and V42 exactly matched its corresponding local
+policy at every decision. P10 and P12 both scored 0.00490739 to the shown
+precision; P11 scored 0.00486381 on this short prefix. Thus the main pilot's
+ranking under a measured meter is not a universal result. See the [seed
+and notebook-parity receipt](results/gateway_seed_smoke.json).
+
+```sh
+python -m Co_Kaggle.g8.rl.p12.evaluate --case building_train_7/fairbanks_7 \
+  --plant measured-meter --simulator-seed 184271 --gateway --steps 320 \
+  --workers 3 --out p12_seed_parity
+```
