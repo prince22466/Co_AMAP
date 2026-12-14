@@ -46,3 +46,6 @@ current score is  based on 33% of the test data. The final results will be based
 | submission-nb - Version 39 | 0.01994 | P9 being incorporated... |
 | submission-nb - Version 40 | 0.01012 | P10 being incorporated... |
 | submission-nb - Version 41 | 0.01256 | P11 being incorporated... |
+| submission-nb - Version 42 | 0.01012 | P12 being incorporated... |
+| submission-nb - Version 43 | 0.01012 | P13 being incorporated... |
+| submission-nb - Version 44 | 0.01012 | P14 being incorporated... |
