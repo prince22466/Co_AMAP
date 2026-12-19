@@ -1,6 +1,10 @@
 # P24: historical building similarity + online adaptation
 
-**Research candidate.** The promotion requirement is at least 20% lower local loss than P20 on the full, paired, building-disjoint panel. A short rollout or a cold-start comfort win does not satisfy it. There is no public Kaggle result for this policy.
+**Research candidate.** Promotion requires at least 15% lower paired loss than
+P20, lower weighted energy and weighted carbon separately, and no increase in
+weighted discomfort. Apply all four comparisons to the full building-disjoint
+panel. A diagnostic prefix does not satisfy the gate. There is no public
+Kaggle result for this policy.
 
 ## How it works
 
@@ -86,7 +90,19 @@ cold-weather donors is not strong evidence that the fingerprint predicts
 those parameters well. A larger archive with weather and load diversity is
 the next check before increasing the prior's strength.
 
-## Why the 20% target also needs equipment savings
+## Remaining energy and carbon headroom
+
+On the historical four-building pilot, the new 15% target corresponds to a
+paired mean loss of 0.00404957. P24 was at 0.00462623. Holding that P24
+discomfort fixed, energy plus carbon would need to fall a further **12.73%**
+on this panel. That is a diagnostic scale check, not a goal computed from
+the unrun full benchmark. The new gate also requires that each of those two
+components fall individually versus P20.
+
+The following earlier records were made under the original 20% brief and
+remain unchanged for reproducibility.
+
+### Earlier baseline comparisons
 
 The [archived paired P20/P23 trials](../p23/paired.json) are a useful scale check.
 On the four 432-step transfer cases, P20 averaged 0.00310587, including 0.00026832

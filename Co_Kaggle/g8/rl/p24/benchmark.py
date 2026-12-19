@@ -28,7 +28,7 @@ SEEDS = (184271, 684271)
 SCORE_STEPS = 8640  # Official evaluator cap, not the legacy 8641-step rollout.
 COMPONENTS = ("comfort", "energy", "carbon")
 COLD_STEPS = 36  # Three hours of five-minute measurements.
-TARGET_RATIO = 0.80
+TARGET_RATIO = 0.85
 
 
 def building(case):
@@ -137,11 +137,19 @@ def summarize(rows, models):
         c["reduction_vs_p20"] = 1.0 - c["loss"] / bvalue if bvalue > 0 else None
         c["wins_vs_p20"] = sum(x["mean_loss"] < y["mean_loss"]
                                 for x, y in zip(by_model[name], base, strict=True))
-        c["target_pass"] = bvalue > 0 and c["loss"] <= TARGET_RATIO * bvalue
+        checks = {
+            "loss_at_least_15_percent_lower": bvalue > 0 and c["loss"] <= TARGET_RATIO * bvalue,
+            "energy_lower": c["energy"] < b["energy"],
+            "carbon_lower": c["carbon"] < b["carbon"],
+            "discomfort_no_higher": c["comfort"] <= b["comfort"],
+        }
+        c["target_checks_vs_p20"] = checks
+        c["target_pass"] = all(checks.values())
         if name.startswith("p24"):
             c["prior_activated_episodes"] = sum(r["prior"]["activated"] for r in by_model[name])
         if "p23" in results and name != "p23":
             old = results["p23"]
+            c["loss_delta_vs_p23"] = c["loss"] - old["loss"]
             c["component_delta_vs_p23"] = {k: c[k] - old[k] for k in COMPONENTS}
     return results
 
@@ -232,6 +240,11 @@ def evaluate_locked(args, root, out):
         "excluded_donors": list(exclude), "prior_bank_sha256": digest,
         "donor_buildings": sorted(donors), "check_no_prior": args.check_no_prior,
         "scenarios": [c["scenario"] for c in cases], "inputs": stamps,
+        "promotion_target": {
+            "baseline": "p20", "candidate": "p24", "max_loss_ratio": TARGET_RATIO,
+            "weighted_energy": "strictly_lower", "weighted_carbon": "strictly_lower",
+            "weighted_discomfort": "no_higher",
+        },
     }
     jobs = {job_key(model, c["scenario"], seed):
             (root, c, configs[c["scenario"]], args.steps, seed, model)
@@ -255,7 +268,7 @@ def evaluate_locked(args, root, out):
     rows.sort(key=lambda r: (r["model"], paired_key(r)))
     result = summarize(rows, args.model)
     eligible = (not args.case and args.steps == SCORE_STEPS and set(args.seed) == set(SEEDS)
-                and all(m in args.model for m in ("p20", "p23", "p24"))
+                and all(m in args.model for m in ("p20", "p24"))
                 and bool(donors) and result["p24"]["prior_activated_episodes"] > 0)
     report = {
         "protocol": header,
@@ -267,7 +280,7 @@ def evaluate_locked(args, root, out):
         "by_building": {bid: summarize([r for r in rows if building(r["scenario"]) == bid],
                                        args.model) for bid in sorted({building(r["scenario"]) for r in rows})},
         "promotion_panel_complete": eligible,
-        "meets_20_percent": eligible and result["p24"]["target_pass"],
+        "meets_target": eligible and result["p24"]["target_pass"],
     }
     save_json(out / "report.json", report)
     return report
@@ -284,7 +297,8 @@ def main():
     parser.add_argument("--case", action="append",
                         help="Override the preregistered panel for diagnostic runs only")
     parser.add_argument("--model", action="append", choices=("p20", "p23", "p24", "p24_no_prior"))
-    parser.add_argument("--require-target", action="store_true")
+    parser.add_argument("--require-target", action="store_true",
+                        help="Require the full paired P20/P24 promotion gate")
     parser.add_argument("--check-no-prior", action="store_true",
                         help="Check exact P23 and P24-no-prior action parity on the P23 trajectory")
     args = parser.parse_args()
@@ -299,8 +313,12 @@ def main():
     report = evaluate(args)
     for name, row in report["summary"].items():
         print(f'{name}: {row["loss"]:.8f}; reduction vs P20 {row["reduction_vs_p20"]}')
-    if args.require_target and not report["meets_20_percent"]:
-        raise SystemExit("Full held-out gate did not demonstrate 20% lower loss vs P20")
+    if args.require_target and not report["meets_target"]:
+        if not report["promotion_panel_complete"]:
+            raise SystemExit("The full paired P20/P24 holdout panel is incomplete or ineligible")
+        checks = report["summary"]["p24"]["target_checks_vs_p20"]
+        failed = ", ".join(name for name, passed in checks.items() if not passed)
+        raise SystemExit(f"P24 did not meet the paired P20 gate: {failed}")
 
 
 if __name__ == "__main__":
