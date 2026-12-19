@@ -183,3 +183,43 @@ loss component or energy total. The detector was too conservative to reach
 the headroom seen in the allocation audit. Before widening the setback,
 test whether the controller can identify more persistent vacant room-steps
 at an acceptably low false-vacancy rate on diverse development cases.
+
+### Can perfect vacancy labels close the gap?
+
+A deliberately nondeployable [oracle test](results/vacancy_oracle_development_432.json)
+allowed 0.35, 1 or 2 K of extra setback in rooms known to be empty after
+arrivals on the same Fairbanks 7 development replay. Occupancy traces were
+identical across arms. The best tested setting, 2 K, reduced loss **2.61%
+vs P20** and **1.31% vs P23**. It also reduced discomfort, weighted energy
+and carbon, but used only 8.38 kWh less gas than P23. The 0.35 K setting
+regressed. Perfect labels did not make this schedule/setback strategy a
+15% result; this is not a bound on all possible use of occupancy.
+
+Two independent checks explain why detecting vacancy more aggressively is
+unlikely to fix this arm by itself. The [causal feature replay](results/vacancy_filter_development_432.json)
+localized 24 of 27 known single departures across Fairbanks 2 and 7, but
+tracking vacancy for the next 15 minutes was much less reliable in the
+first occupied hour. The more aggressive filter achieved about 70%
+precision on both cases. The strict short lease found eight correct
+room-steps and no coil heat to trim. This is classification on fixed
+trajectories, not closed-loop savings.
+
+A [direct airflow/reheat trim](results/recoverable_trim_development_432.json)
+preserved commanded airflow for other rooms. The causal matcher had no
+feasible trims; a separate nondeployable lagged-label arm saved 0.98% modeled
+gas versus P23 but increased discomfort and total loss. Neither is included.
+Keeping the occupied temperature floor even for that lagged-label arm left
+seven trims out of 1,203 candidate room-steps and reduced loss only 0.02%
+versus P23. The thermal safety constraint, not just label quality, was
+binding on this replay.
+
+### Can warmer cases save by increasing recirculation?
+
+In a [frozen P20 replay](results/warm_replay_development_432.json), all 1,899
+compressor-active AHU steps across Phoenix 5 and Singapore 1 were already
+at the allowed recirculation maximum. At fixed airflow and commanded
+supply temperature, a recirculation-only search saved effectively zero.
+Switching the return-air accounting from area to airflow weighting changed
+computed chiller consumption by less than 0.3% on the same commands;
+that is an accounting sensitivity, not a control gain. Change actual
+air delivery or compressor duty to test a material warm-climate saving.
