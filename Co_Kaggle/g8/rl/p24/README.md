@@ -6,6 +6,12 @@ weighted discomfort. Apply all four comparisons to the full building-disjoint
 panel. A diagnostic prefix does not satisfy the gate. There is no public
 Kaggle result for this policy.
 
+**Latest experiment:** [staged room-temperature forecasting and selective
+early recovery](research/early_recovery/). The best new local arm was 1.72%
+below P20 on the two Fairbanks development cases, not the 15% target. The
+arm is research-only; its stored-heat deficit and later discomfort rebound
+are unresolved. Neither this arm nor the offline evaluator is loaded by P24.
+
 ## How it works
 
 ```text
