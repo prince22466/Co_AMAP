@@ -319,3 +319,59 @@ also found no material same-flow opportunity after enforcing each room's
 coil feasibility. These finite diagnostics do not establish that no
 control policy can improve; they rule out these ways of reshuffling the
 same heat demand as plausible routes to a 15% improvement.
+
+## Room-demand reduction probes
+
+[Reproduction code](research/room_demand/) keeps experimental actions
+outside the P24 actor. The [720-step cold pair](results/paired_room_demand_development_720.json)
+screened 2,932 candidate room-steps across Fairbanks 7 and 2, with no
+action passing the comfort and recovery constraints. The separate
+recovery-debit variant on Fairbanks 7 also made no changes. P23 and the
+strict candidate averaged **0.01444589** versus P20 **0.01468514**
+(**1.63%** lower, already present in P23). Gas, delivered coil heat and
+terminal inventory matched P23. No comfort or rebound claim follows for
+untested changed actions.
+
+- **Actual cold-air and heat accounting:** A frozen-state physical
+  calculation with unchanged airflow and SAT found 56.37/133.42 kWh
+  of apparent coil-trim headroom on Fairbanks 7/2 at zero added comfort
+  margin, but only 7.83/21.15 kWh after an idealized same-energy storage
+  repayment. Most initial savings were colder rooms and materials, not
+  avoided load. The 720-step score gap, if paid by gas alone during the
+  intervention while comfort and electricity are held fixed, takes at
+  least **178/1,540 kWh** of gas reductions. None of these calculations
+  is a bound on a different trajectory or a realized saving.
+  [B7 audit](results/frozen_overshoot_b7.json),
+  [B2 audit](results/frozen_overshoot_b2.json),
+  [score conversion](results/reverse_demand_active_window_b7_b2.json).
+- **Morning heat and mixed load:** The [624-step morning ceiling pair](results/paired_morning_ceiling_development_624.json)
+  changed no actions versus its equally instrumented control. A boiler
+  sensor read mutated simulator state, so the absolute energy and tank
+  measurements from that pair are not comparable to clean runs. The clean
+  B2 trace had four rooms below 292 K at first
+  scheduled occupancy on the development trace, despite no room exceeding
+  295.1 K during preheat. In the [mixed-load audit](results/mixed_load_demand_development_432.json),
+  B2 used zero compressor kWh and B7 had only 0.105 kWh of coil headroom
+  from resolving actual overlap while preserving room heat and outdoor
+  air. Cold-air cooling elsewhere was not evidence of avoidable mechanical
+  cooling or grounds to reduce mandatory ventilation.
+- **Warm room load:** The [Phoenix 5 and Singapore 1 demand trims](results/paired_warm_demand_development_456.json)
+  both exactly matched P23 in 456-step paired replays. Only 4 of 13,760
+  room-steps passed the initial headroom check and no trim was applied.
+  Both control traces recorded zero physical VAV reheat. Reducing chiller
+  work remains necessary for meaningful warm-side savings on these cases.
+
+No demand reduction variant was promoted. The 15% gate was not tested on
+the full panel. Selective room recovery is a different hypothesis from
+clipping heat in rooms already near comfort; it needs separate evidence.
+
+One [clean 432-step B2 selective-recovery follow-up](results/selective_recovery_development_432.json)
+tested moving the start earlier only for rooms forecast to miss comfort.
+It evaluated four early slots and selected no rooms. Loss, all three
+components, heat meters and final room temperatures matched P23. The
+trigger assumed a fixed nominal peak heating rate: it projected the
+coldest room would warm to about 300 K by occupancy, but the observed
+temperature was 287.37 K. That rejects this trigger, not earlier recovery
+as a strategy. A next test needs a causal forecast of **delivered staged
+heating** with capacity changing as the room warms, rather than a fixed
+peak-rate extrapolation.
