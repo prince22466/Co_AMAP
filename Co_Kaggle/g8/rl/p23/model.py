@@ -471,6 +471,7 @@ class AdaptiveBuildingActor(PredictiveActor):
         self.num_ahus = 1
         self.prev_now = None
         self.prev_schedule_flip = False
+        self.delayed_flip = False
         self.saw_soon_today = False
         self.end_steps = 0
         self.peak_people = 0.0
@@ -1748,7 +1749,13 @@ class AdaptiveBuildingActor(PredictiveActor):
         now = readings[0] >= 0.5
         soon = readings[1] >= 0.5
         schedule_flip = self.prev_now is not None and now != self.prev_now
-        skip = self.prev_schedule_flip and self.adapt_memory
+        # A schedule change switches internal gains during this solve. VAV
+        # sensors sample before the solve, so its thermal effect arrives two
+        # calls later. Exclude that sample from gain and forecast updates.
+        # Keep the original one-call timing for the P21 ablation.
+        transition = self.delayed_flip if self.adaptive_materials else self.prev_schedule_flip
+        skip = transition and self.adapt_memory
+        self.delayed_flip = self.prev_schedule_flip
         current, idle = self.response.predict(temperature, outdoor=zone_outdoor, skip_adapt=skip)
         self.prev_schedule_flip = schedule_flip
         self.prev_now = now

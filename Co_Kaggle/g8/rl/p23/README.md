@@ -47,7 +47,60 @@ results and weighted comfort, energy and carbon components. Seeds come from the 
 manifest plus explicit occupancy and convection seeds 184271 and 184272. Compare
 within a run because historical README scores can use different random streams.
 
-## Development evidence
+## Comfort follow-up against the previous P23
+
+The reference is commit `dc3ea75986fe8507fff449c560b26afb7d1b5445`. On the original
+eight-case replay, 97.0% of mean discomfort occurred from 05:55 through 06:55
+using the controller clock. Each case contributes its mean over the entire run.
+
+The simulator changes internal heat gains when the comfort schedule switches.
+The VAV temperature observation is sampled before the thermal solve. The first
+observation that includes the new heat load reaches the controller two calls
+after the switch. Previously, P23 skipped updating its gain and forecast-error
+estimates one call too early. The adaptive controller now skips those updates
+on the affected reading. It still issues control actions every step. A reset
+clears both transition flags. The P21 ablation keeps its original timing.
+
+I screened changes to the recovery ramp, heating pulses, airflow allocation,
+forecast bias and safety margins. Moving the entire ramp forward by one step
+raised comfort loss on three of four screened cold cases. A shorter ramp improved
+Phoenix 5 but worsened both Fairbanks 8 and transfer Fairbanks 6. The timing
+change alone passed both panels and was repeated with a second seed pair.
+
+| Occupancy seed | Panel | Discomfort | Energy cost | Carbon | Total loss |
+|---|---|---:|---:|---:|---:|
+| 184271 | Development | −10.14% | −0.82% | −1.29% | −1.21% |
+| 184271 | Transfer | −34.90% | −0.47% | −0.35% | −1.14% |
+| 184271 | All eight | −18.34% | −0.75% | −1.09% | −1.19% |
+| 684271 | Development | −76.31% | −0.46% | −0.75% | −7.58% |
+| 684271 | Transfer | −6.62% | −0.56% | −1.49% | −1.47% |
+| 684271 | All eight | −66.51% | −0.48% | −0.91% | −6.36% |
+
+Changes compare equally weighted case means of the simulator's weighted loss
+components. Energy cost and carbon are normalized score contributions. The
+runs do not measure raw kWh. Each seed uses four 864-step development cases
+and four 432-step transfer cases. Convection uses the occupancy seed plus one.
+These are the same scenarios used for development, with a second draw of
+occupancy and convection. Large afternoon penalties in the earlier controller
+on Fairbanks 7 and 8 account for much of the second seed's gain.
+
+Discomfort rose on Fairbanks 7 and Phoenix 2 at seed 184271 and Fairbanks 6 at
+seed 684271. Energy cost and carbon rose on Fairbanks 7 at both seeds and
+Phoenix 2 at seed 684271. See [first replay](comfort_184271.json) and
+[second replay](comfort_684271.json) for all paired values.
+
+Run from the repository root in the simulator environment. Each command reruns
+both policies and fails if either panel does not reduce discomfort or if either
+energy cost or carbon increases on that panel.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+git show dc3ea75986fe8507fff449c560b26afb7d1b5445:Co_Kaggle/g8/rl/p23/model.py > /tmp/p23_before.py
+python -m Co_Kaggle.g8.rl.p23.comfort_benchmark --baseline /tmp/p23_before.py --out /tmp/comfort1
+python -m Co_Kaggle.g8.rl.p23.comfort_benchmark --baseline /tmp/p23_before.py --out /tmp/comfort2 --simulator-seed 684271
+```
+
+## Original P23 development evidence before the timing change
 
 | Four published cases, 864 steps each | Mean loss |
 |---|---:|
@@ -63,7 +116,7 @@ were used for selection. The generated buildings were reserved for a separate ch
 All 12 generated cases started on Sunday and tied in the initial 144-step pilot.
 The longer transfer check covers Sunday through Monday afternoon in two climates.
 
-## Paired simulator results
+## Original P23 versus P20 before the timing change
 
 | Scenario | Steps | P20 | P23 | Change |
 |---|---:|---:|---:|---:|

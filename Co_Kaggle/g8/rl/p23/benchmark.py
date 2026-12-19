@@ -19,7 +19,7 @@ PANEL = {
 }
 
 
-def run_pair(job):
+def run_pair(job, factories=None):
     from ..common.residual_rollout import rollout_residual
     from ..p10.evaluate import FULL_STEPS, check
     from ..p12.evaluate import simulator_seeds
@@ -28,7 +28,9 @@ def run_pair(job):
 
     root, case, config, steps, seed = job
     pair = {}
-    for model, factory in (("p20", p20), ("p23", p23)):
+    if factories is None:
+        factories = (("p20", p20), ("p23", p23))
+    for model, factory in factories:
         limit = None if steps == FULL_STEPS else steps
         task = root, case["scenario"], limit, case["seed"], factory()
         with simulator_seeds(root, seed) as seeds:
@@ -39,8 +41,8 @@ def run_pair(job):
     return pair
 
 
-def summarize(pairs):
-    baseline, candidate = ([p[model] for p in pairs] for model in ("p20", "p23"))
+def summarize(pairs, models=("p20", "p23")):
+    baseline, candidate = ([p[model] for p in pairs] for model in models)
     result = comparison(baseline, candidate)
     for a, b in zip(baseline, candidate):
         if any(a[k] != b[k] for k in ("seed", "simulator_seeds", "source")):
@@ -48,15 +50,30 @@ def summarize(pairs):
     return {
         "cases": len(pairs),
         "wins": sum(b["mean_loss"] < a["mean_loss"] for a, b in zip(baseline, candidate)),
-        "p20_loss": result["baseline_loss"],
-        "p23_loss": result["rl_loss"],
-        "delta": result["delta"],  # negative favors P23
+        f"{models[0]}_loss": result["baseline_loss"],
+        f"{models[1]}_loss": result["rl_loss"],
+        "delta": result["delta"],  # negative favors the candidate
         "component_delta": {
             k: fmean(b["loss_components"][k] - a["loss_components"][k]
                      for a, b in zip(baseline, candidate))
             for k in ("comfort", "energy", "carbon")
         },
     }
+
+
+def scenario_configs(root, out, cases):
+    transfer = out / "transfer"
+    if any(c["source"] == "transfer" for c in cases):
+        from ..common.transfer.benchmark import prepare
+        sys.path.insert(0, str(root))
+        try:
+            with simulator_working_directory(root):
+                prepare(transfer)
+        finally:
+            sys.path.pop(0)
+    shipped = root / "smart_buildings/training_scenarios"
+    return {c["scenario"]: (transfer if c["source"] == "transfer" else shipped)
+            / c["scenario"] / "config.gin" for c in cases}
 
 
 def evaluate(args):
@@ -74,18 +91,7 @@ def evaluate(args):
         if {c["scenario"] for c in cases} != selected:
             raise ValueError("Unknown scenario")
     out.mkdir(parents=True, exist_ok=True)
-    transfer = out / "transfer"
-    if any(c["source"] == "transfer" for c in cases):
-        from ..common.transfer.benchmark import prepare
-        sys.path.insert(0, str(root))
-        try:
-            with simulator_working_directory(root):
-                prepare(transfer)
-        finally:
-            sys.path.pop(0)
-    shipped = root / "smart_buildings/training_scenarios"
-    configs = {c["scenario"]: (transfer if c["source"] == "transfer" else shipped)
-               / c["scenario"] / "config.gin" for c in cases}
+    configs = scenario_configs(root, out, cases)
     jobs = [(root, c, configs[c["scenario"]], args.steps, args.simulator_seed) for c in cases]
     pairs = []
     with ProcessPoolExecutor(args.workers, mp_context=get_context("spawn")) as pool:
