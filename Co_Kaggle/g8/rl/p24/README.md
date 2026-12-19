@@ -223,3 +223,60 @@ Switching the return-air accounting from area to airflow weighting changed
 computed chiller consumption by less than 0.3% on the same commands;
 that is an accounting sensitivity, not a control gain. Change actual
 air delivery or compressor duty to test a material warm-climate saving.
+
+## Short-horizon planning probes
+
+The [reproducible prototypes](research/short_horizon/) are separate from
+the deployable P24 actor. The cold prototype performs a five-step search
+over run, coast, and bounded heating-pulse sequences **within each AHU**;
+shared water control remains P23. The warm prototype searches short
+pre-cool/coast sequences within each AHU. Neither is the final planned
+building-wide optimizer.
+
+- **Fairbanks 7, 720 paired steps:** P20 loss 0.00562864, P23 0.00557607,
+  short-horizon planner 0.00557607. All 320 screened AHU opportunities
+  fell back to P23; the 312-step follow-through was identical. With no
+  interventions, this does not establish rebound safety.
+  [Matched replay](results/paired_planner_rebound_development_720.json).
+- **Why heating failed:** In 80 frozen decision states, the initial modeled
+  beam found 23 terminal-safe ways to run fewer ticks, and 10 also reduced
+  modeled expense by at least 3.5%, but none reduced modeled carbon. A wider
+  beam found 69 lower-runtime options and still no carbon reduction.
+  The best wider option for carbon was still **0.95% higher**; less fan
+  electricity was traded for gas. This was an offline model ablation, not
+  observed consumption. [Rejection audit](results/heating_beam_rejection_development.json).
+- **Forecast risk:** A chronological fit/calibration/test split within one
+  864-step Fairbanks development trace gave active-room 95th-percentile
+  errors of **0.125/0.306/0.616 K** at 1/3/6 steps using the P23-style model.
+  One-sided guard sizes of 0.048/0.133/0.387 K covered roughly 98–99% on the
+  final day. This is measured on the logged command path, not a guarantee
+  for new actions or buildings. The prototype's ±0.025 K drift corners are
+  illustrative, not calibrated safety margins.
+  [Calibration receipt](results/thermal_forecast_development_864.json).
+- **Heating headroom:** Measured VAV coil duty was 602.45 kWh on the
+  432-step cold replay, 410.66 kWh net to rooms and 191.79 kWh offsetting
+  cold supply air. At the observed airflow and runtime, 179.45 kWh of
+  the supply-air load was minimum outside-air mixing. With the same room
+  heat and AHU runtime, optimistic
+  reallocation could shave only about 0.21% of coil heat. An optimistic
+  scheduling LP that can use instantaneous room/slab energy storage
+  found **6.6–6.8%** coil savings with a ±0.5 K-equivalent buffer and
+  zero energy debt every 60–90 minutes. Those are relaxed model results,
+  not measured gas, cost, comfort, or a bound on all possible controllers.
+  [Same-service audit](results/frozen_service_headroom_development.json),
+  [timing relaxation](results/heating_thermal_buffer_development.json).
+- **Phoenix 5, 456 paired steps:** P20 loss 0.00938783, P23/timing
+  0.00931141. The warm prototype changed no commands. In the initial
+  breakdown every one of 2,730 alternative forecasts violated the
+  upper temperature guard by its third step; none reached a pressure or
+  flow limit. Solving backward for the necessary pre-cool produced 32
+  alternatives within the modeled temperature/flow bounds, but none
+  offered sufficient modeled savings. Neither changed any commands.
+  [Matched replay](results/paired_warm_timing_development_456.json).
+
+**Decision:** Do not merge either short-horizon prototype as P24. To find
+a larger win, design for less net heating/cooling demand or more efficient
+delivery, not just fewer fan-on ticks. Before enlarging the beam or
+training a policy, require a development-only reference plan to show
+both cost and carbon savings with realistic forecast uncertainty and with
+terminal heat debt repaid.
