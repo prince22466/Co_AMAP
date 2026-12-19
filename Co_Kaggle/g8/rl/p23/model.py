@@ -12,7 +12,7 @@ class AdaptiveMaterialZoneResponse(ZoneResponse):
 
     Closes the material-property adaptation gap (training buildings vary 3x in exterior facade
     conductivity and 3.1x in interior thermal-slab density; hidden buildings may vary even more)
-    using purely online, zero-overfitting identification:
+    using online identification:
     - gain (K/kW), thermal memory (AR lag), and disturbance-reactive 1-step error sigma.
     - Latent per-zone thermal slab node `slab_temp` (updated every step, including overnight)
       with online-adapted coupling `slab_coupling` (K/step per K of `slab_temp - T_air`).
@@ -49,6 +49,22 @@ class AdaptiveMaterialZoneResponse(ZoneResponse):
         self.prev_current = None
         self.last_outdoor = None
         self.steps = 0
+        # Four per-zone hypotheses: AR only, slab only, envelope only, both.
+        self.forecasts = None
+        self.regret = np.zeros((4, len(temperature)), dtype=float)
+
+    def _material_weights(self, temperature, skip_adapt):
+        """Compare forecasts made before this sensor reading, in kelvin."""
+        if self.forecasts is not None and not skip_adapt:
+            error = np.abs(self.forecasts - temperature)
+            # Discount old evidence and bound the influence of a single
+            # unusual transition (e.g. occupants arriving or a door opening).
+            self.regret *= 0.90
+            self.regret += np.clip(error - error[:1], -0.05, 0.05)
+        # One initial sigma of accumulated advantage gives odds of e:1.
+        weights = np.exp((self.regret.min(axis=0) - self.regret) / self.SIGMA_INIT)
+        weights /= weights.sum(axis=0)
+        return weights[1] + weights[3], weights[2] + weights[3]
 
     def predict(self, temperature, *, outdoor=None, skip_adapt=False):
         if self.prev_current is not None and not skip_adapt:
@@ -143,7 +159,14 @@ class AdaptiveMaterialZoneResponse(ZoneResponse):
         intercept, conductance = self.pending
         trend = self.memory * delta + self.gain * (intercept - conductance * temperature - power)
         if self.adaptive_materials:
-            trend = trend + slab_corr + env_corr
+            slab_w, env_w = self._material_weights(temperature, skip_adapt)
+            scale = 1.0 + self.gain * conductance
+            base = temperature + trend / scale
+            self.forecasts = np.stack((
+                base, base + slab_corr / scale, base + env_corr / scale,
+                base + (slab_corr + env_corr) / scale,
+            ))
+            trend = trend + slab_w * slab_corr + env_w * env_corr
         current = temperature + trend / (1.0 + self.gain * conductance)
         pending_power = intercept - conductance * current
         step_move = current - temperature
@@ -152,7 +175,7 @@ class AdaptiveMaterialZoneResponse(ZoneResponse):
             slab_gap_next = (self.slab_temp + self.SLAB_ALPHA * (current - self.slab_temp)) - current
             env_next = self.ua_env * (self.last_outdoor - current) if self.last_outdoor is not None else 0.0
             idle = idle + np.clip(
-                0.5 * self.slab_coupling * slab_gap_next + 0.25 * env_next,
+                0.5 * slab_w * self.slab_coupling * slab_gap_next + 0.25 * env_w * env_next,
                 -self.MAX_CORR_K,
                 self.MAX_CORR_K,
             )
@@ -172,7 +195,6 @@ class HvacSystemId:
       temperature-dependent COP_ashp(T_out) when ASHP is detected from metadata/observations).
     - Actual boiler/tank heating & cooling slew rates (K/step) from measured tank transitions.
     - Per-AHU airflow ceiling (m³/s) when `supply_air_flowrate_sensor` is exposed.
-    - Actual reheat-coil effectiveness scale factor from delivered vs. predicted thermal response.
     - Equipment running floors (`min_damper`, `min_pressure_pa`, `max_recirc`) from metadata if set.
     """
 
@@ -183,19 +205,32 @@ class HvacSystemId:
     DEFAULT_ASHP_COP_REF = 3.2  # at 280 K (~7 C) outdoor temperature
 
     def __init__(self, metadata=None, field_names=None, num_ahus=1):
-        meta = metadata or {}
-        names = [str(n).lower() for n in (field_names or ())]
-        meta_str = " ".join(str(k).lower() + " " + str(v).lower() for k, v in meta.items() if not isinstance(v, (dict, list)))
-        self.is_ashp = (
-            any(tok in meta_str for tok in ("ashp", "heat_pump", "heatpump"))
-            or any(tok in n for n in names for tok in ("ashp", "heat_pump", "heatpump"))
-        )
-        self.min_damper = float(np.clip(float(meta.get("min_damper_setting", 0.10)), 0.0, 0.50))
-        self.min_pressure_pa = float(np.clip(float(meta.get("min_static_pressure", 200.0)), 50.0, 800.0))
-        self.max_recirc = float(np.clip(float(meta.get("max_recirculation", 0.70)), 0.0, 1.0))
+        meta = metadata if isinstance(metadata, dict) else {}
 
-        self.boiler_heat_rate = float(np.clip(float(meta.get("boiler_heating_rate", self.DEFAULT_HEAT_RATE_K)), 0.05, 10.0))
-        self.boiler_cool_rate = float(np.clip(float(meta.get("boiler_cooling_rate", self.DEFAULT_COOL_RATE_K)), 0.02, 10.0))
+        def bounded(key, default, lo, hi):
+            try:
+                value = float(meta.get(key, default))
+            except (TypeError, ValueError, OverflowError):
+                return default
+            return min(hi, max(lo, value)) if math.isfinite(value) else default
+
+        def mentions_pump(value):
+            name = str(value).lower().replace("-", "_").replace(" ", "_")
+            return any(token in name for token in ("ashp", "heat_pump", "heatpump"))
+
+        names = () if field_names is None else field_names
+        self.is_ashp = any(mentions_pump(n) for n in names) or any(
+            (mentions_pump(key) and str(value).strip().lower() in {"true", "1", "yes", "on"})
+            or (isinstance(value, str) and mentions_pump(value))
+            for key, value in meta.items()
+        )
+        self.min_damper = bounded("min_damper_setting", 0.10, 0.0, 1.0)
+        self.min_pressure_pa = bounded("min_static_pressure", 200.0, 50.0, 2000.0)
+        self.max_recirc = bounded("max_recirculation", 0.70, 0.0, 1.0)
+        self.min_peak = math.sqrt(self.min_pressure_pa / 200.0)
+        self.custom_limits = (self.min_damper, self.min_peak, self.max_recirc) != (0.10, 1.0, 0.70)
+        self.boiler_heat_rate = bounded("boiler_heating_rate", self.DEFAULT_HEAT_RATE_K, 0.05, 10.0)
+        self.boiler_cool_rate = bounded("boiler_cooling_rate", self.DEFAULT_COOL_RATE_K, 0.02, 10.0)
         self.rate_obs_count = 0
 
         self.max_flow_m3_s = np.full(max(1, int(num_ahus)), self.DEFAULT_MAX_FLOW_M3_S, dtype=float)
@@ -263,7 +298,8 @@ class HvacSystemId:
 class AdaptiveSafeOccupancy:
     """Headcount-consistent room vacancy inference for 1-, 2-, or 3-occupant buildings."""
 
-    def __init__(self, size, room_cap=2, *, headcount_guard=True):
+    def __init__(self, size, room_cap=2, *, headcount_guard=True, adaptive=False):
+        self.adaptive = adaptive
         self.size = size
         self.room_cap = max(1, int(room_cap))
         self.headcount_guard = headcount_guard
@@ -278,7 +314,7 @@ class AdaptiveSafeOccupancy:
         if room_cap is not None and room_cap != self.room_cap:
             self.room_cap = max(1, int(room_cap))
         if not math.isfinite(people) or not 0 <= people <= self.room_cap * self.size:
-            self.__init__(self.size, self.room_cap, headcount_guard=self.headcount_guard)
+            self.__init__(self.size, self.room_cap, headcount_guard=self.headcount_guard, adaptive=self.adaptive)
             return np.zeros(self.size, dtype=bool)
         if self.people is None or people > self.people:
             self.counts.fill(0)
@@ -288,7 +324,10 @@ class AdaptiveSafeOccupancy:
             pulse = self.previous - 0.5 * (self.older + innovation)
             pulse -= np.median(pulse)
             error = np.abs(pulse + 0.07)
-            tol = 0.014 if (self.headcount_guard and self.room_cap == 1) else (0.016 if self.headcount_guard else (0.020 if self.room_cap == 1 else 0.024))
+            if self.headcount_guard and not self.adaptive:
+                tol = 0.014 if self.room_cap == 1 else 0.016
+            else:
+                tol = 0.020 if self.room_cap == 1 else 0.024
             possible = self.stable & (error < tol) & (self.counts < self.room_cap)
             matches = np.flatnonzero(possible)
             best = matches[np.argsort(error[matches])[:self.drops[0]]]
@@ -384,7 +423,7 @@ class AdaptiveBuildingActor(PredictiveActor):
         comfort_risk_mult=1.08,
         max_step0_dev=0.12,
         min_gain_frac=0.002,
-        vacant_widen_k=1.8,
+        vacant_widen_k=None,
         empty_day_widen_k=4.2,
         tail_barrier_k=2.5,
         tail_barrier_weight=4.0,
@@ -412,7 +451,13 @@ class AdaptiveBuildingActor(PredictiveActor):
         self.comfort_risk_mult = float(comfort_risk_mult)
         self.max_step0_dev = float(max_step0_dev)
         self.min_gain_frac = float(min_gain_frac)
+        # Use P20's vacancy allowance only with the adaptive response.
+        # Preserve the tighter P21 behavior for the existing ablation.
+        if vacant_widen_k is None:
+            vacant_widen_k = 3.5 if adaptive_materials else 1.8
         self.vacant_widen_k = float(vacant_widen_k)
+        self.vacant_fence = 3.5 if adaptive_materials else 2.0
+        self.vacant_limit = 4.2 if adaptive_materials else 2.5
         self.empty_day_widen_k = float(empty_day_widen_k)
         self.tail_barrier_k = float(tail_barrier_k)
         self.tail_barrier_weight = float(tail_barrier_weight)
@@ -726,7 +771,7 @@ class AdaptiveBuildingActor(PredictiveActor):
         if now and not empty and not eod_off and self.day_steps >= 84:
             cap = self._inferred_room_cap()
             if self.departures is None or not isinstance(self.departures, AdaptiveSafeOccupancy):
-                self.departures = AdaptiveSafeOccupancy(n_z, room_cap=cap, headcount_guard=self.tail_safe)
+                self.departures = AdaptiveSafeOccupancy(n_z, room_cap=cap, headcount_guard=self.tail_safe, adaptive=self.adaptive_materials)
             vacant = self.departures.update(
                 people, self.response.innovation, self.response.stable, room_cap=cap
             )
@@ -742,6 +787,8 @@ class AdaptiveBuildingActor(PredictiveActor):
 
         if now and not empty and not eod_off:
             margin = min(0.10, (high - low) / 2.0)
+            if self.adaptive_materials:
+                margin = np.minimum(margin, self.base_margin + self.sigma_mult * self.response.sigma)
             widen = self.vacant_widen_k if self.tail_safe else 4.0
             return np.where(vacant, low - widen, low + margin), np.where(vacant, high + widen, high - margin)
         if now and empty and self.tail_safe and not eod_off and (not self.arrived) and self.day_steps <= 18:
@@ -870,6 +917,9 @@ class AdaptiveBuildingActor(PredictiveActor):
                     if outside < returning - 1.0:
                         recirc = float(np.clip((setpoint - outside) / (returning - outside), 0.0, 0.70))
 
+        limits = self._running_limits()
+        if limits is not None:
+            recirc = min(recirc, limits.max_recirc)
         supply = min(setpoint, recirc * returning + (1.0 - recirc) * outside)
         # Coil-saturation-safe heating flow cap using actual boiler water temp (if lagged).
         tank_eff = 350.0 if self.instant_boiler is True else (
@@ -890,8 +940,8 @@ class AdaptiveBuildingActor(PredictiveActor):
         heat_flow = np.minimum(heat_flow_cap, heating / self.AIR)
         cool_flow = np.minimum(cool_flow_cap, cooling / self.AIR)
         flow = np.maximum(heat_flow, cool_flow)
-        peak = max(1.0, float(flow.max()))
-        damper = np.clip(flow / peak, 0.10, 1.0)
+        peak = max(limits.min_peak if limits else 1.0, float(flow.max()))
+        damper = np.clip(flow / peak, limits.min_damper if limits else 0.10, 1.0)
         air = self.AIR * peak * damper
 
         # Account for AHU volumetric ceiling in predicted air conductance (auto-identified online).
@@ -918,6 +968,40 @@ class AdaptiveBuildingActor(PredictiveActor):
     def _advance(x, free, gain, mem, air, intercept):
         temp = (free + gain * intercept) / (1.0 + gain * air)
         return temp, free + mem * (temp - x)
+
+    def _economizer_candidates(self, outside, returning, demand, lower, low, high):
+        """Match supply temperature to the cooling bottleneck at minimum fan pressure."""
+        equipment = self.hvac_id
+        floor = equipment.min_damper if equipment is not None else 0.10
+        pressure = equipment.min_pressure_pa if equipment is not None else 200.0
+        rec_limit = equipment.max_recirc if equipment is not None else 0.70
+        peak = math.sqrt(pressure / 200.0)
+        air_max = self.AIR * peak
+
+        # Invert _advance at T_next = high. The warmest common supply that
+        # can satisfy every cooling zone is set by the most constrained zone.
+        cooling = demand < 0.0
+        limit = float(np.min(high[cooling] + demand[cooling] / air_max))
+        if outside < returning - 0.5:
+            recirc = float(np.clip((limit - outside) / (returning - outside), 0.0, rec_limit))
+        else:
+            recirc = rec_limit
+        mixed = recirc * returning + (1.0 - recirc) * outside
+        # Leave the chiller off whenever outdoor air alone suffices.
+        sat = 305.0 if mixed <= limit + 1e-8 else float(np.clip(limit, 285.0, 305.0))
+        supply = min(mixed, sat)
+        if supply >= float(np.min(high[cooling])):
+            return
+
+        # Minimum air for each room. Heating and neutral rooms may need
+        # reheat even at the damper floor when the common supply is cold.
+        cold_air = np.maximum(0.0, -demand) / np.maximum(1e-6, high - supply)
+        warm_air = np.maximum(0.0, demand) / np.maximum(1.0, self.DISCHARGE - low)
+        damper = np.clip(np.maximum(cold_air, warm_air) / air_max, floor, 1.0)
+        air = air_max * damper
+        reheat = np.clip(lower - air * (supply - low), 0.0, air * (self.DISCHARGE - supply))
+        valve = np.minimum(1.0, reheat / (self.WATER * (350.0 - supply)))
+        yield sat, recirc, peak, damper, air, valve
 
     def _build_candidates(
         self, outside, returning, current, idle, gain, low, high, real_low, real_high, demand, lower, vacant
@@ -1106,6 +1190,15 @@ class AdaptiveBuildingActor(PredictiveActor):
             )
             if has_cool or pre_noon_hot:
                 depths = np.asarray(self.COOL_PULSES, dtype=float)[:, None]
+                pulse_labels = [f"pulse_cool_{d:.2f}" for d in self.COOL_PULSES]
+                if self.adaptive_hvac and has_cool:
+                    # Do not cool a drifting-down room as deeply as a rapidly
+                    # warming neighbor. Align the next cooling call across
+                    # rooms, leaving the two uniform pulses in the search.
+                    warming = np.maximum(0.0, idle - current)
+                    adaptive_depth = np.minimum(1.50, 0.05 + 6.0 * warming)
+                    depths = np.vstack((np.broadcast_to(depths, (len(depths), n_z)), adaptive_depth))
+                    pulse_labels.append("sync_cool")
                 sat_p = 285.0
                 rec_p = (
                     float(np.clip((sat_p - outside) / max(0.5, returning - outside), 0.0, 0.70))
@@ -1127,7 +1220,7 @@ class AdaptiveBuildingActor(PredictiveActor):
                 lower_floor = ((floor_t - idle) / gain)[None, :]
                 reh_arr = np.clip(lower_floor - air_arr * (sup_p - floor_t[None, :]), 0.0, air_arr * (self.DISCHARGE - sup_p))
                 vlv_arr = np.minimum(1.0, reh_arr / (self.WATER * max(1.0, 350.0 - sup_p)))
-                for i, d in enumerate(self.COOL_PULSES):
+                for i, label in enumerate(pulse_labels):
                     runs.append(True)
                     sats.append(sat_p)
                     recircs.append(rec_p)
@@ -1135,7 +1228,20 @@ class AdaptiveBuildingActor(PredictiveActor):
                     dampers.append(dmp_arr[i])
                     airs.append(air_arr[i])
                     valves.append(vlv_arr[i])
-                    labels.append(f"pulse_cool_{d:.2f}")
+                    labels.append(label)
+
+        if self.adaptive_hvac and self.sat_search and has_cool and self.ctx_now:
+            for sat, recirc, peak, damper, air, valve in self._economizer_candidates(
+                outside, returning, demand, lower, low, high
+            ):
+                runs.append(True)
+                sats.append(sat)
+                recircs.append(recirc)
+                peaks.append(peak)
+                dampers.append(damper)
+                airs.append(air)
+                valves.append(valve)
+                labels.append("demand_matched")
 
         return (
             np.array(runs, dtype=bool),
@@ -1170,6 +1276,10 @@ class AdaptiveBuildingActor(PredictiveActor):
         term_gas,
         term_scale,
     ):
+        limits = self._running_limits()
+        max_recirc = min(0.70, limits.max_recirc) if limits else 0.70
+        min_peak = limits.min_peak if limits else 1.0
+        min_damper = limits.min_damper if limits else 0.10
         n_cand = len(run0)
         n_z = len(current)
         n_rows = 2 * n_cand
@@ -1243,7 +1353,7 @@ class AdaptiveBuildingActor(PredictiveActor):
                         barrier = self.tail_barrier_weight * (np.maximum(0.0, dev_occ - self.tail_barrier_k) ** 2)
                         shortfall = shortfall + barrier
                         if any_vacant:
-                            vac_dev = np.maximum(0.0, np.maximum(real_low - 2.0 - x_next, x_next - (real_high + 2.0)))
+                            vac_dev = np.maximum(0.0, np.maximum(real_low - self.vacant_fence - x_next, x_next - (real_high + self.vacant_fence)))
                             vac_pen = 0.08 * vac_dev + 2.5 * (np.maximum(0.0, vac_dev - 0.5) ** 2)
                             shortfall = shortfall + vac_pen * (1.0 - occ_mask)
                     total_cost += w_comf * shortfall.sum(axis=1)
@@ -1256,8 +1366,8 @@ class AdaptiveBuildingActor(PredictiveActor):
                 econ = cool_mode & (outside < ret_h - 1.0)
                 recirc_s = np.where(
                     econ,
-                    np.clip((285.0 - outside) / np.maximum(0.5, ret_h - outside), 0.0, 0.70),
-                    0.70,
+                    np.clip((285.0 - outside) / np.maximum(0.5, ret_h - outside), 0.0, max_recirc),
+                    max_recirc,
                 )
                 mix_h = recirc_s * ret_h + (1.0 - recirc_s) * outside
                 sup_h = np.minimum(sat_s, mix_h)[:, None]
@@ -1265,8 +1375,8 @@ class AdaptiveBuildingActor(PredictiveActor):
                 heat_f = np.maximum(0.0, dem_h) / np.maximum(1.0, self.DISCHARGE - np.maximum(x, in_lo))
                 cool_f = np.maximum(0.0, -dem_h) / np.maximum(1.0, np.minimum(x, in_hi) - sup_h)
                 flow_h = np.minimum(1.60, np.maximum(heat_f, cool_f) * inv_air)
-                peak_s = np.maximum(1.0, flow_h.max(axis=1))
-                air_s = (self.AIR * peak_s[:, None]) * np.maximum(0.10, flow_h / peak_s[:, None])
+                peak_s = np.maximum(min_peak, flow_h.max(axis=1))
+                air_s = (self.AIR * peak_s[:, None]) * np.maximum(min_damper, flow_h / peak_s[:, None])
                 air_s[~run_s] = 0.0
 
                 reh_h = np.clip(lower_h - air_s * (sup_h - in_lo), 0.0, air_s * (self.DISCHARGE - sup_h))
@@ -1320,13 +1430,13 @@ class AdaptiveBuildingActor(PredictiveActor):
                         np.maximum(0.0, dev_occ - self.tail_barrier_k) ** 2
                     )
                     if any_vacant:
-                        vac_dev = np.maximum(0.0, np.maximum(real_low - 2.0 - x_next, x_next - (real_high + 2.0)))
+                        vac_dev = np.maximum(0.0, np.maximum(real_low - self.vacant_fence - x_next, x_next - (real_high + self.vacant_fence)))
                         vac_pen = 0.08 * vac_dev + 2.5 * (np.maximum(0.0, vac_dev - 0.5) ** 2)
                         shortfall = shortfall + vac_pen * (1.0 - occ_mask)
                 step_loss += w_comf * shortfall.sum(axis=1)
                 if h == 0:
                     if self.tail_safe and any_vacant:
-                        vac_excess = np.maximum(0.0, np.maximum(real_low - 2.5 - x_next, x_next - (real_high + 2.5))) * (1.0 - occ_mask)
+                        vac_excess = np.maximum(0.0, np.maximum(real_low - self.vacant_limit - x_next, x_next - (real_high + self.vacant_limit))) * (1.0 - occ_mask)
                         first_true_dev = np.maximum(dev_occ, vac_excess).max(axis=1)
                     else:
                         first_true_dev = dev_occ.max(axis=1)
@@ -1372,10 +1482,47 @@ class AdaptiveBuildingActor(PredictiveActor):
         valid_cand &= first_td <= first_td[0] + allow_extra
         return np.where(valid_cand, worst_cost, np.inf)
 
+    def _running_limits(self):
+        if self.adaptive_hvac and self.hvac_id is not None and self.hvac_id.custom_limits:
+            return self.hvac_id
+        return None
+
+    def _project_running(self, limits, recirc, peak, air, sat, returning, outside, lower, low):
+        # Preserve requested zone flow when a higher minimum pressure permits smaller openings.
+        recirc = min(recirc, limits.max_recirc)
+        peak = max(peak, limits.min_peak)
+        damper = np.clip(air / (self.AIR * peak), limits.min_damper, 1.0)
+        air = self.AIR * peak * damper
+        supply = min(sat, recirc * returning + (1.0 - recirc) * outside)
+        reheat = np.clip(lower - air * (supply - low), 0.0, air * (self.DISCHARGE - supply))
+        valve = np.minimum(1.0, reheat / (self.WATER * (350.0 - supply)))
+        return recirc, peak, damper, air, valve
+
+    def _parent_dispatch(self, unit, outside, current, demand, lower, low, high, continuous, discrete):
+        air, intercept, valve = super().dispatch(
+            unit, outside, current, demand, lower, low, high, continuous, discrete
+        )
+        limits = self._running_limits()
+        if limits is None:
+            return air, intercept, valve
+        sat = 295.0 + 10.0 * continuous[unit["supply"]]
+        recirc = (continuous[unit["recirc"]] + 1.0) / 2.0
+        peak = math.sqrt(5.0 * (continuous[unit["pressure"]] + 1.0))
+        ret = current.mean()
+        recirc, peak, damper, air, valve = self._project_running(
+            limits, recirc, peak, air, sat, ret, outside, lower, low
+        )
+        continuous[unit["pressure"]] = np.clip(0.2 * peak ** 2 - 1.0, -1.0, 1.0)
+        continuous[unit["recirc"]] = 2.0 * recirc - 1.0
+        for zone, opening in zip(unit["zones"], damper):
+            continuous[zone["damper"]] = 2.0 * opening - 1.0
+        supply = min(sat, recirc * ret + (1.0 - recirc) * outside)
+        return air, air * supply + valve * self.WATER * (350.0 - supply), valve
+
     def dispatch(self, unit, outside, current, demand, lower, low, high, continuous, discrete, *, flush_only=False):
         sl = self.slices.get(id(unit))
         if sl is None:
-            return super().dispatch(unit, outside, current, demand, lower, low, high, continuous, discrete)
+            return self._parent_dispatch(unit, outside, current, demand, lower, low, high, continuous, discrete)
         self._cur_ahu_idx = self._ahu_index(unit)
 
         gain = self.response.gain[sl]
@@ -1384,14 +1531,16 @@ class AdaptiveBuildingActor(PredictiveActor):
         w_area = self.areas[id(unit)]
         returning = float(np.dot(w_area, current))
 
+        limits = self._running_limits()
         if flush_only:
             supply = min(305.0, outside)
             cool_gap = np.maximum(1.0, np.minimum(current, high) - supply)
             cool_req = np.maximum(0.0, (idle - high) / (gain * cool_gap))
-            damper = np.clip(cool_req / self.AIR, 0.10, 1.0)
-            air = self.AIR * damper
+            peak = limits.min_peak if limits else 1.0
+            damper = np.clip(cool_req / (self.AIR * peak), limits.min_damper if limits else 0.10, 1.0)
+            air = self.AIR * peak * damper
             discrete[unit["run"]] = 1
-            continuous[unit["pressure"]] = -0.8
+            continuous[unit["pressure"]] = np.clip(0.2 * peak ** 2 - 1.0, -1.0, 1.0)
             continuous[unit["supply"]] = 1.0
             continuous[unit["recirc"]] = -1.0
             for zone, opening in zip(unit["zones"], damper):
@@ -1410,7 +1559,7 @@ class AdaptiveBuildingActor(PredictiveActor):
         #    `_dispatch_emergency` instead of P10's `super().dispatch` so mixed-load overheating gets cooled
         #    and cold-tank heating stays coil-saturation-safe.
         if not self.mpc_enabled or not (self.ctx_now or self.ctx_soon) or self.ctx_empty or self.ctx_eod_off:
-            return super().dispatch(unit, outside, current, demand, lower, low, high, continuous, discrete)
+            return self._parent_dispatch(unit, outside, current, demand, lower, low, high, continuous, discrete)
 
         if self.tail_safe:
             in_service = self.ctx_now and not self.ctx_empty and not self.ctx_eod_off
@@ -1426,10 +1575,10 @@ class AdaptiveBuildingActor(PredictiveActor):
                 in_service
                 and np.any(vacant)
                 and (
-                    np.any(current[vacant] < real_low - 2.5)
-                    or np.any(current[vacant] > real_high + 2.5)
-                    or np.any(idle[vacant] < real_low - 2.5)
-                    or np.any(idle[vacant] > real_high + 2.5)
+                    np.any(current[vacant] < real_low - self.vacant_limit)
+                    or np.any(current[vacant] > real_high + self.vacant_limit)
+                    or np.any(idle[vacant] < real_low - self.vacant_limit)
+                    or np.any(idle[vacant] > real_high + self.vacant_limit)
                 )
             )
             if real_high - real_low <= 0.4 or severe_active or severe_vacant:
@@ -1440,7 +1589,7 @@ class AdaptiveBuildingActor(PredictiveActor):
             np.any(active) and (np.any(current[active] < real_low - 2.0) or np.any(current[active] > real_high + 2.0))
         ):
             self.decisions["fallback_extreme"] = self.decisions.get("fallback_extreme", 0) + 1
-            return super().dispatch(unit, outside, current, demand, lower, low, high, continuous, discrete)
+            return self._parent_dispatch(unit, outside, current, demand, lower, low, high, continuous, discrete)
 
         sig = self.response.sigma[sl]
         safe_margin = np.clip(self.base_margin + self.sigma_mult * sig, 0.015, 0.095)
@@ -1448,11 +1597,16 @@ class AdaptiveBuildingActor(PredictiveActor):
         run0, sat0, recirc0, peak0, dampers, air0, valve0, labels = self._build_candidates(
             outside, returning, current, idle, gain, low, high, real_low, real_high, demand, lower, vacant
         )
+        if limits is not None:
+            for i in np.flatnonzero(run0):
+                recirc0[i], peak0[i], dampers[i], air0[i], valve0[i] = self._project_running(
+                    limits, recirc0[i], peak0[i], air0[i], sat0[i], returning, outside, lower, low
+                )
         if len(run0) == 1:
             if not run0[0]:
                 zero = np.zeros_like(current)
                 return zero, zero, zero
-            return super().dispatch(unit, outside, current, demand, lower, low, high, continuous, discrete)
+            return self._parent_dispatch(unit, outside, current, demand, lower, low, high, continuous, discrete)
 
         w_elec, w_gas, occ, term_elec, term_gas, term_scale = self._step_weights(
             self.horizon, self.ctx_now, self.ctx_soon
