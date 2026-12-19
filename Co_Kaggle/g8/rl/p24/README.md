@@ -136,3 +136,50 @@ on donor building 7/Fairbanks 7, with the same seed pair, screened one
 heating pulse followed by one to three coast steps. Its comfort guard never
 accepted an intervention, so loss and gas were identical to P23. This is a
 no-action result for that case, not evidence that batching cannot work.
+
+## Development energy screens under the 15% brief
+
+These are 432-step screens on donor/development buildings. None of the
+tested variants is in the P24 controller. The scored energy quantity is
+normalized **cost**; the benchmark also reports simulator-accounted kWh
+by equipment so a cost change is not mistaken for less energy use.
+
+- **Target-preserving airflow and reheat allocation:** On Fairbanks 7,
+  the variant reduced total loss **1.58% vs P20**, with lower discomfort,
+  weighted energy (−1.39%) and carbon (−0.90%). Modeled electricity fell
+  4.34% and modeled gas fell 0.87%. The incremental loss gain versus P23
+  was only **0.27%**, including under measured-tank metering. It changed
+  no actions on Phoenix 5, where weighted energy and carbon remained above
+  P20. [Stock and measured-meter rows](results/energy_allocation_development_432.json).
+- **Cooling supply-air breakpoints:** On Phoenix 5, extra physically defined
+  supply-air choices did not change P24's score or modeled kWh. This
+  candidate did not address emergency-dispatch regimes. The higher
+  emergency-branch count is not itself proof of wasted energy. A separate
+  guarded emergency-only probe also made no changes: all 306 otherwise
+  eligible dispatches failed the predicted-power screening threshold.
+  [Matched rows](results/cooling_breakpoints_development_432.json).
+- **Guarded later recovery:** On Fairbanks 7, none of 18 recovery proposals
+  had enough conservative margin for a five-minute delay. The variant
+  exactly tied P23. Idle and pre-recovery together represented 15.62% of
+  P20's loss; reaching the overall target from those phases alone would
+  require removing about 96% of those direct costs before any later
+  recovery. [Phase-level rows](results/schedule_development_432.json).
+
+The small allocation win is worth retaining as evidence, not promoting.
+The [offline vacancy allocation diagnostic](results/vacancy_headroom_development_432.json)
+identifies a larger opportunity on Fairbanks 7. After the first occupied hour,
+P20 delivered **202.80 of 356.80 kWh of VAV reheat (56.84%)** to rooms that were
+empty at the time, alongside **46.39%** of air volume. P23's corresponding
+reheat share was 57.04%. In the first occupied hour the P20 empty-room share
+was 88.85%, but many rooms were still awaiting arrivals. These figures are
+where energy went, not what could safely be saved. Some preheat is necessary,
+zone temperatures interact, and running airflow has a floor. A controller
+must infer persistent vacancy causally; true occupancy is for offline
+measurement only, not a policy input.
+
+A first causal vacancy test granted one narrow 0.35 K setback for six
+room-steps after a uniquely identified departure. It changed no measured
+loss component or energy total. The detector was too conservative to reach
+the headroom seen in the allocation audit. Before widening the setback,
+test whether the controller can identify more persistent vacant room-steps
+at an acceptably low false-vacancy rate on diverse development cases.

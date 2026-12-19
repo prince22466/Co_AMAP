@@ -1,4 +1,8 @@
-"""Paired, building-disjoint P24 benchmark with a held-out promotion gate."""
+"""Paired, building-disjoint P24 benchmark with a held-out promotion gate.
+
+Per-episode simulator_energy_kwh is a diagnostic device breakdown in kWh.
+Promotion uses weighted normalized energy cost, not these modeled quantities.
+"""
 
 import argparse
 import json
@@ -14,13 +18,14 @@ from ..common.evaluation import save_json
 from ..common.residual_rollout import rollout_residual
 from ..common.simulator import default_data_root
 from ..p5.train import output_writer
-from ..p8.evaluate import REFERENCE, fingerprint_files, runtime_fingerprint
+from ..p8.evaluate import REFERENCE, fingerprint_files, runtime_fingerprint, validate_rows
 from ..p9.checkpoint import BEST as P9_BEST
-from ..p10.evaluate import check, manifest
+from ..p10.evaluate import manifest
 from ..p12.evaluate import simulator_seeds
 from ..p20.checkpoint import load_policy as load_p20
 from ..p23.benchmark import scenario_configs
 from ..p23.checkpoint import load_policy as load_p23
+from .energy_meter import SimulatorEnergy
 
 # Fixed before P24 tuning. None of these buildings may be donor sources.
 HOLDOUT = ("building_train_5", "building_train_8", "building_0500", "building_0501")
@@ -35,6 +40,20 @@ def building(case):
     return case.split("/", 1)[0]
 
 
+def check_row(row, model, case, steps):
+    # The gateway can end at its cap or the simulator can terminate on that
+    # last step. Only the capped full horizon permits natural termination.
+    terminated = row.get("terminated")
+    full = row.get("full_episode")
+    valid_status = ((terminated is False and full is False)
+                    or (steps == SCORE_STEPS and terminated is True and full is True))
+    signature = dict(case, model=model, steps=steps)
+    if (not 1 <= steps <= SCORE_STEPS or not valid_status or row.get("truncated") is not False
+            or any(row.get(k) != v for k, v in signature.items())):
+        raise ValueError(f"Wrong policy, case, seed, horizon or episode status for {model} {case}")
+    validate_rows([row], [row])
+
+
 def run(job, *, bank=None, excluded=(), check_no_prior=False):
     root, case, config, steps, seed, model = job
     if model == "p20":
@@ -46,12 +65,14 @@ def run(job, *, bank=None, excluded=(), check_no_prior=False):
 
         policy = load_policy(prior_bank=bank, exclude_buildings=excluded,
                              transfer_prior=model == "p24")
+    meter = SimulatorEnergy()
     tick, first_occupied = 0, None
     samples = {"first_3h": [], "first_occupied_3h": []}
 
     def observe(info, response):
         nonlocal tick, first_occupied
         tick += 1
+        meter.update(info)
         # Evaluation-only diagnostics. True occupancy is never passed to the actor.
         if first_occupied is None and any(z.average_occupancy > 0
                                          for z in info.zone_reward_infos.values()):
@@ -73,7 +94,8 @@ def run(job, *, bank=None, excluded=(), check_no_prior=False):
         row = rollout_residual((root, case["scenario"], steps, case["seed"], policy),
                                config_path=config, observe_reward=observe, compare_policy=shadow)
     row.update(model=model, source=case["source"], seed=case["seed"], simulator_seeds=seeds)
-    check(row, model, case, steps)
+    check_row(row, model, case, steps)
+    row["simulator_energy_kwh"] = meter.report()
     row["cold_start"] = {
         key: {"steps": len(values), **{component: fmean(v) for component, v in
                                       zip(COMPONENTS, zip(*values), strict=True)}}
@@ -184,7 +206,7 @@ def load_progress(progress, header, jobs):
         _, case, _, steps, seed, model = jobs[key]
         if rng != {"occupancy": seed, "convection": (seed + 1) % (2**32)}:
             raise ValueError("Cannot resume: mismatched simulator seeds")
-        check(row, model, case, steps)
+        check_row(row, model, case, steps)
         if header["check_no_prior"] and model == "p23" and row.get("comparison_actions_match") is not True:
             raise ValueError("Cannot resume: missing action parity")
         result[key] = row

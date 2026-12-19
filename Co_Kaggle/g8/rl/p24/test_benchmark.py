@@ -1,13 +1,16 @@
 """Checks for strict pairing, building-balanced scores and the 15% loss and component gate."""
 
+from contextlib import nullcontext
 from copy import deepcopy
 import json
 import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from .benchmark import COLD_STEPS, COMPONENTS, job_key, load_progress, scores, summarize
+from . import benchmark
+from .benchmark import COLD_STEPS, COMPONENTS, SCORE_STEPS, job_key, load_progress, scores, summarize
 
 
 def row(model, scenario="building_a/cold", loss=1.0, occupancy=3, cold=True, *, parts=None):
@@ -84,6 +87,41 @@ class PairedBenchmarkTests(unittest.TestCase):
     def test_absence_of_occupied_window_is_not_zero_loss(self):
         result = scores([row("p20", cold=False)])
         self.assertEqual(result["first_occupied_3h_normalized"], {"complete_episodes": 0})
+
+    def validate_live_and_resume(self, trajectory, steps):
+        case = {k: trajectory[k] for k in ("scenario", "source", "seed")}
+        job = (None, case, None, steps, 3, "p20")
+        key = job_key("p20", case["scenario"], 3)
+        header = {"check_no_prior": False}
+        with patch.object(benchmark, "simulator_seeds",
+                          return_value=nullcontext({"occupancy": 3, "convection": 4})), \
+                patch.object(benchmark, "load_p20"), \
+                patch.object(benchmark, "rollout_residual", return_value=deepcopy(trajectory)):
+            yield "live", lambda: benchmark.run(job)
+        with TemporaryDirectory() as directory:
+            progress = Path(directory) / "progress.json"
+            progress.write_text(json.dumps({"protocol": header, "rows": [trajectory]}))
+            yield "resume", lambda: load_progress(progress, header, {key: job})[key]
+
+    def test_exact_cap_accepts_normal_termination_or_capped_prefix(self):
+        for terminal in (True, False):
+            trajectory = dict(row("p20"), steps=SCORE_STEPS, full_episode=terminal, terminated=terminal)
+            for path, validate in self.validate_live_and_resume(trajectory, SCORE_STEPS):
+                with self.subTest(path=path, terminal=terminal):
+                    self.assertIs(validate()["terminated"], terminal)
+
+    def test_early_termination_truncation_and_invalid_scores_remain_rejected(self):
+        for trajectory, steps, error in (
+            (dict(row("p20"), full_episode=True, terminated=True), 432, "episode status"),
+            (dict(row("p20"), steps=431, terminated=True), 432, "episode status"),
+            (dict(row("p20"), steps=SCORE_STEPS, full_episode=True), SCORE_STEPS, "episode status"),
+            (dict(row("p20"), steps=SCORE_STEPS, truncated=True), SCORE_STEPS, "episode status"),
+            (dict(row("p20"), steps=SCORE_STEPS, full_episode=True, terminated=True,
+                  mean_loss=2.0), SCORE_STEPS, "unreconciled"),
+        ):
+            for path, validate in self.validate_live_and_resume(trajectory, steps):
+                with self.subTest(path=path, status=trajectory), self.assertRaisesRegex(ValueError, error):
+                    validate()
 
     def test_resume_reuses_matching_rows_but_rejects_stale_or_duplicate(self):
         base = row("p20")
