@@ -1,0 +1,213 @@
+"""Unit tests for P22 MaxComfortTailSafeActor (p20_v6): parity, slab-rebound damping, tail guards, export."""
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import time
+import unittest
+
+import numpy as np
+
+from ..common.simulator import load_controller, validate_action
+from ..p8.test_p8 import base
+from ..p10.checkpoint import load_policy as load_p10
+from ..p19.checkpoint import load_policy as load_p19
+from .checkpoint import load_policy
+from .export import export
+from .model import SlabDampedZoneResponse, StrictSafeOccupancy
+
+
+def prime(actor, b, temperatures, steps):
+    actor.baseline = b
+    actor.day_steps = steps
+    actor.arrived = True
+    obs = np.array(temperatures, dtype=float)
+    zones = b.ahus[0]["zones"]
+    actor.response = SlabDampedZoneResponse(
+        obs,
+        actor.initial_gain(b, zones),
+        adapt_memory=actor.adapt_memory,
+        tail_safe=actor.tail_safe,
+    )
+
+
+class MaxComfortTailSafeActorTests(unittest.TestCase):
+    def test_ablated_to_p10_and_p19_exact_parity(self):
+        rng = np.random.default_rng(42)
+        p10 = load_p10()
+        p22_p10 = load_policy(
+            tail_safe=False,
+            adapt_memory=False,
+            adaptive_recovery=False,
+            econ_flush=False,
+            mpc_enabled=False,
+            smart_boiler=False,
+            adaptive_occ=False,
+            heat_feedback=False,
+        )
+        bm0, bm1 = base(), base()
+        for step in range(200):
+            obs = [int(step >= 12), 1, *rng.normal(294.5, 2.0, 2), rng.uniform(245.0, 315.0)]
+            expected = p10.apply(bm0, obs, {})
+            actual = p22_p10.apply(bm1, obs, {})
+            for key in actual:
+                np.testing.assert_array_equal(actual[key], expected[key])
+
+        rng2 = np.random.default_rng(1919)
+        p19 = load_p19()
+        p22_p19 = load_policy(tail_safe=False)
+        b19, b22 = base(), base()
+        for step in range(200):
+            obs = [int(step >= 12), 1, *rng2.normal(294.5, 1.8, 2), rng2.uniform(245.0, 315.0)]
+            expected = p19.apply(b19, obs, {})
+            actual = p22_p19.apply(b22, obs, {})
+            for key in actual:
+                np.testing.assert_array_equal(actual[key], expected[key])
+
+    def test_slab_rebound_momentum_damping_limits_fake_coasting(self):
+        r_undamped = SlabDampedZoneResponse(np.array([290.0, 290.0]), np.array([0.4, 0.4]), tail_safe=True)
+        r_damped = SlabDampedZoneResponse(np.array([290.0, 290.0]), np.array([0.4, 0.4]), tail_safe=True)
+        c_u, i_u = r_undamped.predict(np.array([293.0, 293.0]), damp_rebound=False)
+        c_d, i_d = r_damped.predict(np.array([293.0, 293.0]), damp_rebound=True)
+        # Damped predictor must NOT carry +3 K * 0.53 = +1.59 K fake upward coasting
+        self.assertLess(float(c_d[0]), float(c_u[0]) - 0.5)
+        self.assertLess(float(i_d[0]), float(i_u[0]) - 0.5)
+
+    def test_emergency_cooling_escalates_and_heating_avoids_coil_saturation(self):
+        actor_c, bc = load_policy(), base()
+        prime(actor_c, bc, [303.0, 295.0], 24)
+        actor_c.response.gain[0] = 0.15
+        act_c = actor_c.apply(bc, [1, 1, 303.0, 295.0, 315.0], {})
+        self.assertEqual(act_c["discrete_action"][0], 1)
+        self.assertGreater(float(act_c["continuous_action"][0]), -0.488)
+        self.assertIn("emergency_tail_safe", actor_c.decisions)
+
+        actor_h, bh = load_policy(), base()
+        prime(actor_h, bh, [288.0, 295.0], 24)
+        actor_h.response.gain[0] = 0.15
+        act_h = actor_h.apply(bh, [1, 1, 288.0, 295.0, 245.0], {})
+        self.assertEqual(act_h["discrete_action"][0], 1)
+        self.assertEqual(act_h["discrete_action"][1], 1)
+        self.assertEqual(act_h["continuous_action"][7], 1.0)
+        self.assertLessEqual(float(act_h["continuous_action"][0]), -0.487)
+        self.assertIn("emergency_tail_safe", actor_h.decisions)
+
+    def test_emergency_mixed_load_cools_overheating_zone_instead_of_305k_hot_blast(self):
+        actor, b = load_policy(), base()
+        prime(actor, b, [291.5, 300.0], 24)
+        act = actor.apply(b, [1, 1, 291.5, 300.0, 310.0], {})
+        sat_k = 295.0 + 10.0 * float(act["continuous_action"][1])
+        self.assertEqual(act["discrete_action"][0], 1)
+        self.assertLessEqual(sat_k, 289.5)
+        if act["discrete_action"][1]:
+            self.assertEqual(act["continuous_action"][7], 1.0)
+
+    def test_safe_occupancy_respects_headcount_conservation(self):
+        occ = StrictSafeOccupancy(size=4, room_cap=1, headcount_guard=True)
+        occ.counts[:] = 1
+        occ.confidence_err[:] = np.array([0.005, 0.015, 0.002, 0.018])
+        occ.people = 2.0
+        vacant = occ.update(2.0, np.zeros(4), np.ones(4, dtype=bool), room_cap=1)
+        self.assertEqual(int(vacant.sum()), 2)
+        self.assertTrue(vacant[0] and vacant[2])
+        self.assertFalse(vacant[1] or vacant[3])
+
+    def test_empty_workday_uses_bounded_standby_and_enforces_floor(self):
+        actor, b = load_policy(), base()
+        b.fields["num_occupants"] = 5
+        prime(actor, b, [289.2, 295.0], 10)
+        actor.arrived = False
+        act = actor.apply(b, [1, 1, 289.2, 295.0, 250.0, 0.0], {})
+        self.assertTrue(actor.ctx_empty)
+        self.assertEqual(act["discrete_action"][0], 1)
+        self.assertEqual(act["discrete_action"][1], 1)
+        self.assertEqual(act["continuous_action"][7], 1.0)
+
+    def test_honest_boiler_invariant_and_speed(self):
+        rng = np.random.default_rng(22)
+        actor, b = load_policy(), base()
+        for step in range(300):
+            now = int(20 <= step <= 260)
+            soon = int(8 <= step <= 248)
+            obs = [now, soon, *rng.normal(294.0, 2.2, 2), rng.uniform(245.0, 315.0)]
+            action = actor.apply(b, obs, {})
+            self.assertEqual(action["continuous_action"].dtype, np.float32)
+            self.assertEqual(action["discrete_action"].dtype, np.int32)
+            self.assertTrue(np.all(np.abs(action["continuous_action"]) <= 1.0))
+            if action["discrete_action"][b.water_run]:
+                self.assertEqual(action["continuous_action"][b.water_supply], 1.0)
+
+        actor2, b2 = load_policy(horizon=10), base()
+        prime(actor2, b2, [296.95, 295.2], 24)
+        obs = [1, 1, 296.95, 295.2, 305.0]
+        for _ in range(5):
+            actor2.apply(b2, obs, {})
+        t0 = time.process_time()
+        n = 100
+        for _ in range(n):
+            actor2.apply(b2, obs, {})
+        self.assertLess((time.process_time() - t0) * 1000.0 / n, 3.0)
+
+    def test_export_reproducible_and_gateway_exact_action_parity(self):
+        meta = dict(
+            n_continuous_action=9, n_discrete_action=2,
+            observation_field_names=[
+                "comfort_mode_now", "comfort_mode_soon",
+                "VAV_1_zone_air_temperature_sensor", "VAV_2_zone_air_temperature_sensor",
+                "ahs_ahu_1_outside_air_temperature_sensor",
+                "hws_supply_water_temperature_sensor", "num_occupants",
+                "hod_cos_000", "hod_sin_000", "dow_cos_000", "dow_sin_000",
+            ],
+            temp_indices=[1], pressure_indices=[0, 8], recirculation_indices=[6], water_indices=[7],
+            comfort_temp_window=[294, 297], eco_temp_window=[289, 298],
+            morning_start_hour=6, evening_start_hour=19,
+            ahu_zone_assignments={"ahu_1": ["room_2", "room_1"]},
+            zone_action_indices={
+                f"VAV_{i}": {
+                    "supply_air_damper_percentage_command": 2 * i,
+                    "reheat_valve_percentage_command": 2 * i + 1,
+                }
+                for i in (1, 2)
+            },
+        )
+        spec = {"continuous_action": np.zeros(9), "discrete_action": np.zeros(2)}
+        local = load_policy()
+        baseline = load_controller(23)(meta, spec)
+        with TemporaryDirectory() as tmp:
+            out1 = Path(tmp) / "p22_a.ipynb"
+            out2 = Path(tmp) / "p22_b.ipynb"
+            export(out1)
+            export(out2)
+            self.assertEqual(out1.read_bytes(), out2.read_bytes())
+            code = [c for c in json.loads(out1.read_text(encoding="utf-8"))["cells"] if c["cell_type"] == "code"]
+            self.assertEqual(
+                "".join(code[-1]["source"]).strip(),
+                "smart_buildings_inference_server.SmartBuildingsInferenceServer(TransferPolicy).run()",
+            )
+            notebook = load_controller(23, path=out1)(meta, spec)
+
+        rng = np.random.default_rng(2222)
+        for step in range(288):
+            hod = (step / 12.0) % 24.0
+            rad = 2.0 * np.pi * hod / 24.0
+            dow_rad = 2.0 * np.pi * (1.0 / 7.0)
+            now = int(6.0 <= hod < 19.0)
+            soon = int(5.0 <= hod < 18.0)
+            obs = np.array([
+                now, soon,
+                *rng.normal(295.0, 2.2, 2),
+                rng.uniform(245.0, 315.0),
+                rng.choice([310.0, 339.5, 350.0, np.nan]),
+                4.0 if now else 0.0,
+                np.cos(rad), np.sin(rad), np.cos(dow_rad), np.sin(dow_rad),
+            ], dtype=np.float32)
+            expected = validate_action(local.apply(baseline, obs, baseline.get_action(obs)), spec)
+            deployed = validate_action(notebook.get_action(obs), spec)
+            for key in expected:
+                np.testing.assert_array_equal(deployed[key], expected[key])
+            if deployed["discrete_action"][1]:
+                self.assertEqual(deployed["continuous_action"][7], 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
