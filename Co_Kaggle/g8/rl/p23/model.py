@@ -53,7 +53,7 @@ class AdaptiveMaterialZoneResponse(ZoneResponse):
         self.forecasts = None
         self.regret = np.zeros((4, len(temperature)), dtype=float)
 
-    def _material_weights(self, temperature, skip_adapt):
+    def _material_logits(self, temperature, skip_adapt):
         """Compare forecasts made before this sensor reading, in kelvin."""
         if self.forecasts is not None and not skip_adapt:
             error = np.abs(self.forecasts - temperature)
@@ -62,7 +62,11 @@ class AdaptiveMaterialZoneResponse(ZoneResponse):
             self.regret *= 0.90
             self.regret += np.clip(error - error[:1], -0.05, 0.05)
         # One initial sigma of accumulated advantage gives odds of e:1.
-        weights = np.exp((self.regret.min(axis=0) - self.regret) / self.SIGMA_INIT)
+        return (self.regret.min(axis=0) - self.regret) / self.SIGMA_INIT
+
+    def _material_weights(self, temperature, skip_adapt):
+        logits = self._material_logits(temperature, skip_adapt)
+        weights = np.exp(logits)
         weights /= weights.sum(axis=0)
         return weights[1] + weights[3], weights[2] + weights[3]
 
@@ -552,6 +556,15 @@ class AdaptiveBuildingActor(PredictiveActor):
         if areas is not None:
             return np.clip(46.0 / (0.04 * areas + 8.0), 0.12, 1.3)
         return np.full(len(zones), 0.39)
+
+    def _make_response(self, baseline, zones, temperature):
+        return AdaptiveMaterialZoneResponse(
+            temperature,
+            self.initial_gain(baseline, zones),
+            adapt_memory=self.adapt_memory,
+            tail_safe=self.tail_safe,
+            adaptive_materials=self.adaptive_materials,
+        )
 
     @staticmethod
     def _decode_time(baseline, obs):
@@ -1721,13 +1734,7 @@ class AdaptiveBuildingActor(PredictiveActor):
         self.ctx_hod, self.ctx_weekday = self._decode_time(baseline, obs)
         temperature = np.array([s["temperature_k"] for s in states], dtype=float)
         if self.response is None:
-            self.response = AdaptiveMaterialZoneResponse(
-                temperature,
-                self.initial_gain(baseline, zones),
-                adapt_memory=self.adapt_memory,
-                tail_safe=self.tail_safe,
-                adaptive_materials=self.adaptive_materials,
-            )
+            self.response = self._make_response(baseline, zones, temperature)
 
         # Build per-zone outdoor temperature array for online envelope UA & slab estimation.
         zone_outdoor = None
