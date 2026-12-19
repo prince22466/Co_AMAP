@@ -280,3 +280,42 @@ delivery, not just fewer fan-on ticks. Before enlarging the beam or
 training a policy, require a development-only reference plan to show
 both cost and carbon savings with realistic forecast uncertainty and with
 terminal heat debt repaid.
+
+## Centralized shared-plant test
+
+The [reproduction code](research/shared_plant/) searches four five-minute
+steps jointly across all four Fairbanks 7 air handlers, with one shared
+pump, measured-water reheat feasibility, P23 water setpoint unchanged,
+and a terminal heat-debt check. The candidate must save at least 2%
+modeled gas and 1% each in modeled cost and carbon before it can change an
+action. These are screening thresholds, not the 15% promotion gate.
+
+The [720-step matched development replay](results/paired_shared_plant_development_720.json)
+screened 106 of 120 intervention-window ticks. It checked **381,765**
+joint alternatives with a different first action. All failed the modeled
+gas threshold in this pruned search. No action changed. The loss was
+**0.00557607**, exactly P23 and **0.93%** below P20 (0.00562864). Modeled
+gas (1,187.95 kWh), electrical energy (31.74 kWh), delivered VAV reheat
+(1,146.61 kWh), tank temperature and terminal thermal-inventory receipts
+were also identical to P23. No-op parity does not verify rebound safety
+for any actual intervention. No full held-out run was started.
+
+A separate [432-step heat-balance audit](results/shared_plant_live_b7.json)
+explains the narrow opportunity: of 633.47 kWh of modeled gas, 602.45 went
+to the coils, 13.60 to tank-shell loss and 17.42 raised tank temperature.
+With the same coil heat, the [720-step pump audit](results/water_headroom_b7.json)
+could save only 0.0086 kWh of electricity. A [hydronic audit](results/shared_plant_b7.json)
+also found that a flat 330 K supply at the same duties would require more
+than the simulator's allowed 20 bar on three high-demand steps. The first
+occupied hour added 118.45 kWh to the walls, air and slab; delaying that
+recovery is not equivalent to removing the load.
+
+On the same development trajectory, the [thermal reserve screen](results/whole_building_reserve.json)
+found no all-four-AHU five-minute coast in 283 heating origins without
+crossing the occupied temperature floor. Thirty origins allowed one AHU
+to coast under the guard, but none passed the subsequent recovery screen.
+A [fixed-room-service mixing audit](results/fixed_room_mixing_headroom.json)
+also found no material same-flow opportunity after enforcing each room's
+coil feasibility. These finite diagnostics do not establish that no
+control policy can improve; they rule out these ways of reshuffling the
+same heat demand as plausible routes to a 15% improvement.
