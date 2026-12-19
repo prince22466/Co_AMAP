@@ -47,11 +47,44 @@ python -m Co_Kaggle.g8.rl.p24.fit_prior --out /tmp/p24-donors.json \
   --case building_train_4/fairbanks_4 --case building_train_7/fairbanks_7
 python -m Co_Kaggle.g8.rl.p24.benchmark \
   --prior-bank /tmp/p24-donors.json --out /tmp/p24-gate --require-target
+# If interrupted, rerun the same command with --resume.
 ```
 
 Compare P20, P23 and P24 under identical parameters and occupancy/convection draws. Report the first three hours from reset and the first three occupied hours separately: reset can occur on a weekend with zero discomfort. The full score uses exactly 8,640 steps and equal building weights, with seed and building breakdowns. Energy and carbon are scored components, not raw kWh or kg. The historical P23 transfer pilot is a diagnostic; its 432 steps on two buildings are not promotion evidence.
 
 The fixed P24 evaluation split excludes buildings 5, 8, 0500 and 0501 from donor fitting. It is not a new secret test: earlier controller versions used some of these scenarios in development. Do not select P24 variants on this panel or replace the P20 comparator with P23. The no-prior ablation isolates the historical initialization from online updates that P23 already performs.
+
+## Four-building pilot: hold the draft
+
+[Paired pilot receipt](results/paired_pilot_432.json): four buildings excluded
+from donor fitting, 432 steps per case, occupancy seed 184271 and convection
+seed 184272. The prior activated on all four buildings.
+
+| Controller | Mean loss | Reduction vs P20 |
+| --- | ---: | ---: |
+| P20 | 0.00476420 | reference |
+| P23 | 0.00462339 | 2.96% |
+| P24 | 0.00462623 | 2.90% |
+
+P24 was 0.061% worse than P23. The first three hours from reset gave identical
+scores; discomfort was zero. In the first three occupied hours, mean normalized
+discomfort was 3.00% higher than P23 (0.00182718 vs 0.00177403). Over the full
+432-step prefix, weighted comfort loss rose 2.47%, energy rose 0.039%, and
+carbon fell 0.010% relative to P23. These small changes are from one seed
+pair and do not establish general effects. The 8,640-step promotion gate
+was not run: this candidate does not justify promotion on the pilot evidence.
+
+## Does similarity predict the thermal parameters?
+
+A four-donor leave-one-building-out check gives mean scaled error 0.05508
+for the P23 defaults, 0.05513 for an equally weighted donor average with the
+same shrinkage, and 0.05487 for distance-based weighting. The score is mean
+absolute error across the four fitted parameters, each divided by its
+allowed range. The target is the held-out donor's fitted parameter vector,
+not ground-truth physics or simulated control loss. The small gap on four
+cold-weather donors is not strong evidence that the fingerprint predicts
+those parameters well. A larger archive with weather and load diversity is
+the next check before increasing the prior's strength.
 
 ## Why the 20% target also needs equipment savings
 
@@ -62,6 +95,11 @@ loss; to hit 20%, energy plus carbon would still have to fall by at least 12.44%
 On the original four development cases the analogous figures are 2.87% and
 17.64%. These figures describe the archived runs, not the new P24 panel and
 not a bound on what a better controller can save in energy.
+
+The [fresh P20/P23 rerun](results/fresh_p20_p23_transfer_432.json) on the same
+two generated buildings confirms the gap: P23 was 6.62% lower in total loss
+and 84.66% lower in discomfort than P20, while energy and carbon rose 0.89%
+and 0.67%, respectively. This is a comparator check, not a P24 result.
 
 ### Rejected heating experiment
 
@@ -76,3 +114,9 @@ not robust to the accounting assumption. The diagnostic change is **not
 included**. See [the four receipts](results/rejected_water_reset.json).
 A follow-up should test a heat/coast schedule with both meters while preserving
 comfort rather than relying on a lower commanded temperature alone.
+
+A separate 432-step [heat/coast probe](results/development_heat_coast.json)
+on donor building 7/Fairbanks 7, with the same seed pair, screened one
+heating pulse followed by one to three coast steps. Its comfort guard never
+accepted an intervention, so loss and gas were identical to P23. This is a
+no-action result for that case, not evidence that batching cannot work.
