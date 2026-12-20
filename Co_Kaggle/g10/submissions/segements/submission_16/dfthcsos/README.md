@@ -1,6 +1,6 @@
 # Submission 16 / DFTHC-SOS research
 
-**Research draft. The 30× target is not met.** Best verified original arm: **1.667×** vs S14.
+**Research draft. The 30× target is not met.** Best verified original arm: **1.668×** vs S14 after the [second swarm round](research/round2/README.md).
 
 **Scope:** FeMoCo molecular chemistry only. This branch does not change the
 reference Hamiltonian, the contest verifier, the other contest segments,
@@ -20,7 +20,7 @@ three-segment geometric-mean leaderboard score.
 - Runtime: Python 3.12.16, NumPy 2.5.5, SciPy 1.17.0, Kickmix 1.0.0.
   FCIDUMP SHA-256 `e5a48af746fd075026dec9e8f5df2d363802a121e8c53af9a0b984bde695e1bd`.
 
-## Verified experimental results
+## Verified first-round experimental results
 
 | Arm | Cost | S14 / cost | Notes |
 |---|---:|---:|---|
