@@ -9,12 +9,12 @@ from dfthcsos.scoreinfra.circuits import register_layout
 
 
 class CompactQromTests(unittest.TestCase):
-    def assert_oracle(self, delta, brot, prefix_bits):
+    def assert_oracle(self, delta, brot, prefix_bits, compiler=build_compact):
         rng = np.random.default_rng(882)
         count = len(delta)
         n = (count - 1).bit_length()
         width = brot * delta.shape[1]
-        circuit = build_compact(delta, brot, prefix_bits)
+        circuit = compiler(delta, brot, prefix_bits)
         layout = register_layout([circuit])
         out = km.array([q for word in layout.words for q in word])
         # Include the unused address suffix and nonzero incoming words.

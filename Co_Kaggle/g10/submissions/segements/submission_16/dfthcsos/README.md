@@ -1,6 +1,6 @@
 # Submission 16 / DFTHC-SOS research
 
-**Research draft. The 30× target is not met.** Best verified original arm: **1.657×** vs S14.
+**Research draft. The 30× target is not met.** Best verified original arm: **1.667×** vs S14.
 
 **Scope:** FeMoCo molecular chemistry only. This branch does not change the
 reference Hamiltonian, the contest verifier, the other contest segments,
@@ -34,7 +34,8 @@ three-segment geometric-mean leaderboard score.
 | C28 + refined 11-bit angles + Gray-prefix QROM | 2,718,408,791 | 1.234× | Same verifier, modified angle tree |
 | S14 + banked ANF QROM | 2,439,891,732 | 1.375× | Identical original angle words |
 | C28 + refined 11-bit angles + banked ANF | 2,184,154,454 | 1.536× | Full combined run |
-| C28 + margin refinement + gauge + output-basis banking | 2,024,628,196 | 1.657× | Best verified original arm |
+| C28 + margin refinement + gauge + output-basis banking (J4) | 2,024,628,196 | 1.657× | 61,828 Toffolis / 675 qubits |
+| C28 + margin refinement + gauge + output-basis banking (J3) | 2,012,636,803 | 1.667× | Best verified original arm |
 
 Every score in this table is from the unmodified official verifier with
 64 shots per address, not from a word-only screen. Detailed [receipts](results/)
@@ -88,7 +89,7 @@ optimistic **113.27M** floor with free angle queries and one live word.
 That does not rule out a new geometry. It rules out an oracle-only
 rewrite at those dimensions and precision.
 
-See [physical output banking](research/BANKED_PHYSICAL.md) for the best arm,
+See [the exact angle loaders](research/QROM.md) and [physical output banking](research/BANKED_PHYSICAL.md) for output-basis compression,
 [angle precision](research/ANGLE_PRECISION.md) for the lattice
 refinement method and [public comparison provenance](research/PRIOR_WORK.md)
 for the external references and contest-rule distinction.
@@ -121,12 +122,24 @@ Keep the same environment and run:
 ```sh
 python "$HERE/build_submission.py" "$S14/submission.npz" /tmp/g10-s16-best \
   --receipt /tmp/g10-s16-best.json --refine-angle-bits 11 \
-  --refine-cycles 100 --margin-cycles 80 --compiler physical --batch-size 4
+  --refine-cycles 100 --margin-cycles 80 --compiler banked-basis \
+  --batch-size 3 --low-width 6 --bank-bits 2
 ```
 
-The exact tested run used **61,828** Toffolis, **675** score qubits, and
-19 ANGLE circuits (maximum 123 qubits). Its one- and two-body residuals
+The [best verified run](results/best_official.json) used **62,480**
+Toffolis, **664** score qubits, and 25 ANGLE circuits (maximum 120 qubits).
+It uses slightly more Toffolis than J4 but fewer scored qubits, so the
+product is lower. A separate [exact word check](results/best_exact_word_check.txt)
+covered every valid and padded address with nonzero input targets in both
+applications, including phase, workspace and cleanup. Its one- and two-body residuals
 were **6.151** and **19.489 mHa**, below the 20 mHa limits, and its SOS
 gap was **3.985410 Ha**. C++ and floating-point libraries can change
 search tie breaks; the final verifier, not the numeric screen, determines
 pass/fail on locally regenerated files.
+
+An independent reassembly from Submission 14 inputs also passed the full
+verifier: [reproduction receipt](results/best_reproduced_official.json).
+It produced the same 62,480 Toffolis and 664 score qubits, with cost
+2,012,636,815.68 (within 6.6×10⁻⁹ relative of the exploratory best).
+The factorization archive checksum differs because the numerical fit
+changed within floating-point tolerance.

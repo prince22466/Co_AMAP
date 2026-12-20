@@ -22,7 +22,7 @@ def main():
     parser.add_argument("--refine-angle-bits", type=int, choices=[11])
     parser.add_argument("--refine-cycles", type=int, default=100)
     parser.add_argument("--margin-cycles", type=int, default=0)
-    parser.add_argument("--compiler", choices=("gray", "banked", "physical"), default="gray")
+    parser.add_argument("--compiler", choices=("gray", "banked", "physical", "banked-basis"), default="gray")
     parser.add_argument("--low-width", type=int, default=6)
     parser.add_argument("--bank-bits", type=int, default=3)
     parser.add_argument("--batch-size", type=int, default=9)
@@ -58,12 +58,15 @@ def main():
                         "--cycles", str(args.margin_cycles))
                 candidate = stronger
         flags = ["--brot", str(final_bits), "--batch-size", str(args.batch_size)]
-        if args.compiler == "physical":
+        if args.compiler in ("physical", "banked-basis"):
             gauged = work / "physical-gauge.npz"
             command(sys.executable, here / "research" / "angle_gauge.py", candidate, gauged,
                     "--bits", str(final_bits))
-            command(sys.executable, here / "banked_physical.py", gauged, args.out, *flags,
-                    "--low-width", str(args.low_width), "--bank-bits", str(args.bank_bits))
+            loader = "banked_physical.py" if args.compiler == "physical" else "banked_anf.py"
+            compression = [] if args.compiler == "physical" else ["--compress-output"]
+            command(sys.executable, here / loader, gauged, args.out, *flags,
+                    "--low-width", str(args.low_width), "--bank-bits", str(args.bank_bits),
+                    *compression)
         elif args.compiler == "banked":
             command(sys.executable, here / "banked_anf.py", candidate, args.out, *flags,
                     "--low-width", str(args.low_width), "--bank-bits", str(args.bank_bits))

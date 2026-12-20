@@ -58,7 +58,30 @@ def anf_coefficients(rows):
     return f
 
 
-def build_banked(delta, brot, low_width, bank_bits):
+def output_basis(rows):
+    """Replace dependent output functions by CNOT similarities on the word register."""
+    reduced = rows.copy()
+    basis = {}
+    pairs = []
+    packed = np.packbits(rows.T, axis=1, bitorder="little")
+    for j, r in enumerate(packed):
+        v = int.from_bytes(r.tobytes(), "little")
+        combo = 1 << j
+        while v:
+            pivot = v.bit_length()
+            if pivot not in basis:
+                basis[pivot] = (v, combo)
+                break
+            v0, combo0 = basis[pivot]
+            v ^= v0
+            combo ^= combo0
+        if not v:
+            reduced[:,j] = False
+            pairs.extend((i, j) for i in indices(combo ^ (1 << j)))
+    return reduced, pairs
+
+
+def build_banked(delta, brot, low_width, bank_bits, *, compress_output=False):
     rows = bit_table(delta, brot)
     a, d = rows.shape
     n = (a - 1).bit_length()
@@ -72,6 +95,7 @@ def build_banked(delta, brot, low_width, bank_bits):
     size_hi = max(M, bank_bits - 3) if bank_bits else M - 1 - rem
     if n+d+size_low+size_hi+2 > 128:
         raise ValueError(f"{n+d+size_low+size_hi+2} qubits exceed the FeMoCo circuit cap")
+    rows, pairs = output_basis(rows) if compress_output else (rows, [])
     f = anf_coefficients(rows).reshape(1<<h, L, d)
     b = km.CircuitBuilder()
     selection = b.create_quantum_register(n, SELECTION_REGISTER)
@@ -81,6 +105,8 @@ def build_banked(delta, brot, low_width, bank_bits):
     bank_work = list(b.alloc_qubits(size_hi))
     low_work = list(b.alloc_qubits(size_low))
     u, v = b.alloc_qubits(2)
+    for i, j in pairs:
+        b.cx(out[i], out[j])
 
     def toggle(target, features):
         if features:
@@ -177,6 +203,8 @@ def build_banked(delta, brot, low_width, bank_bits):
         toggle(out[j], [low[i] for i in indices(p & ~1)])
     for step in reversed(low_steps):
         b.del_and(*step)
+    for i, j in reversed(pairs):
+        b.cx(out[i], out[j])
     return b.finish_circuit()
 
 
@@ -188,11 +216,12 @@ def main():
     p.add_argument("--batch-size", type=int, default=4)
     p.add_argument("--low-width", type=int, default=6)
     p.add_argument("--bank-bits", type=int, default=3)
+    p.add_argument("--compress-output", action="store_true")
     args = p.parse_args()
     words = load_angle_words(args.factorization)
     args.out.mkdir(parents=True, exist_ok=False)
     for k, delta in enumerate(batch_deltas(words, args.batch_size)):
-        c = build_banked(delta, args.brot, args.low_width, args.bank_bits)
+        c = build_banked(delta, args.brot, args.low_width, args.bank_bits, compress_output=args.compress_output)
         c.to_file(args.out/f"angle_k_{k}.kmb", format="kmb")
         print(f"ANGLE_{k}: {c.num_qubits} Q, {c.operation_statistics().num_toffoli_like} CCX", flush=True)
     shutil.copyfile(args.factorization, args.out/"submission.npz")
