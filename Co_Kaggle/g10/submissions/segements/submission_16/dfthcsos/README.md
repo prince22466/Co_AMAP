@@ -1,6 +1,6 @@
 # Submission 16 / DFTHC-SOS research
 
-**Research draft. The 30× target is not met.** Best verified original arm: **1.830×** vs S14 after [Round 5](research/round5/README.md), following **1.827×** in [Round 4](research/round4/README.md) and **1.713×** in [Round 3](research/round3/README.md).
+**Research draft. The 30× target is not met.** Best verified original arm: **1.832×** vs S14 after [Round 6](research/round6/README.md), following **1.830×** in [Round 5](research/round5/README.md), **1.827×** in [Round 4](research/round4/README.md) and **1.713×** in [Round 3](research/round3/README.md).
 
 **Scope:** FeMoCo molecular chemistry only. This branch does not change the
 reference Hamiltonian, the contest verifier, the other contest segments,
