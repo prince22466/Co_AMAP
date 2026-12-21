@@ -27,8 +27,9 @@ none meets the 0.020 Ha E2 gate or claims an official full score.
   **5.797679 Ha / 1,315 T**. Isolated chemistry-ranked changes did
   better at **5.494661 Ha / 1,268 T**; interval coherence was not needed.
 - [Joint label and orbital branch fit](labels/JOINT_WINDOWS.md):
-  separate checkpoint: joint labels and branch switching reached 5.621097 Ha at 1,245 T versus 5.986219 Ha at 1,243 T for labels alone. This is a matched pair on changing shared labels versus switching
-  branches that keep the same low-three-bit structure.
+  the static-label branch-only control was best at **5.237305 Ha / 1,245 T**,
+  versus joint label/branch **5.621097 Ha / 1,245 T**, label-only **5.986219
+  Ha / 1,243 T**, and weight-only **5.971873 Ha / 1,245 T**.
 
 The molecular evidence favors reallocating existing pair directions
 using the current residual, while treating the exact compact lookup as

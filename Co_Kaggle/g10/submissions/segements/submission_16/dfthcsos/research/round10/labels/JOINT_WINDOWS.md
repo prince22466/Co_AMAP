@@ -58,16 +58,31 @@ for arm in weights labels branches joint; do
 done
 ```
 
-## First matched pair
+## Matched move types
 
 | Move type | Official word E2 (Ha) | Exact forward T | Peak ANGLE Q | Accepted |
 |---|---:|---:|---:|---:|
 | Round 9 adapted seed | 6.117421 | 1,245 | 115 | — |
+| Weight-only continuation | 5.971873 | 1,245 | 115 | 24 |
 | Label-only continuation | 5.986219 | 1,243 | 115 | 5 |
+| Branches under fixed labels | 5.237305 | 1,245 | 115 | 24 |
 | Coordinated labels and branches | 5.621097 | 1,245 | 115 | 13 |
 
-The joint continuation reduced chemistry error 8.11% at the same emitted
-cost as its seed, and 6.10% against labels alone for 2 more T/pass. The
-joint lookup passed [90,112 exact dirty-word and inverse applications](exact-joint.log).
-E2 still misses 0.020 Ha by 281×. No official score is inferred.
-Receipts: [label only](label-only-checkpoint.json), [joint](joint-checkpoint.json).
+Branch-only was best: 14.39% below the seed at identical emitted cost,
+12.30% below the matched weight-only control, and 6.83% below the coordinated continuation. The joint continuation
+reduced error 8.11% at the same emitted cost as its seed, and 6.10%
+against labels alone for 2 more T/pass. Both
+[branch-only](exact-branches.log) and [joint](exact-joint.log) lookups
+passed 90,112 exact dirty-word and inverse applications. Best E2 still
+misses 0.020 Ha by 262×. Label-only was slightly worse than weight-only under this budget. No official score is inferred.
+Receipts: [weight only](weights-only-checkpoint.json), [label only](label-only-checkpoint.json),
+[branches](branch-only-checkpoint.json), [joint](joint-checkpoint.json).
+
+On the joint words the [relaxed union-span floor](joint-floor.json) is
+2.493653 Ha versus 2.885061 Ha on the Round 9 seed. This intentionally
+removes group, rank and PSD coefficient restrictions and freezes orbital
+directions. Its 13.57% reduction shows the directions themselves moved
+toward the target, but even this relaxed refit cannot rescue these words.
+Reproduce with Round 9 `template/dictionary_floors.py`.
+
+The analogous [branch-only relaxed floor](branch-floor.json) is 2.613444 Ha.
