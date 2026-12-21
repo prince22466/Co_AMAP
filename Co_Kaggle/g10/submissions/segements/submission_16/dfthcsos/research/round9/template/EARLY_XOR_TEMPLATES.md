@@ -51,14 +51,33 @@ diagnostics and are **not** a 30× competitive result. Both arms passed
 simulated exact dirty-XOR semantics on all 11 circuits × 4,096 inputs
 × 2 applications, including padded addresses and clean uncomputation.
 
+## Co-fitting labels in the FeMoCo objective
+
+Next, keep the low three bitplanes high-only but search 32 common
+high-window offset proposals. The unmodified group objective supplies
+word gradients for screening; changing one offset affects two to four
+groups at once. Accept a move only after rebuilding the actual changed
+orbitals, refitting each affected group's local PSD coefficients and
+confirming lower total E2. Give the weight-only control the same
+screened trials but leave its labels unchanged. Nine label moves
+reduce E2 from **6.896750 to 6.117421 Ha** relative to the weight-only
+control, an **11.30% reduction at identical 1,245 forward T/Q115**.
+The adapted low-three artifact also passed dirty-XOR semantics on all
+11 circuits × 4,096 inputs × 2 applications. The low-two counterpart
+is 4.891187 versus 4.857954 Ha at 1,700 T,
+still over the resource budget. Neither is close to acceptance.
+
 Adding XOR expressivity does not guarantee better chemistry: the
 basis and window labels are selected by Hamming distortion of the
 source, not by optimizing the molecular Gram objective. At low three
-bits K2 worsens both measured metrics compared to K0. We should not
-spend longer refitting fixed labels solely because the lookup proxy
-crosses the budget. The direct next variable to try is choosing the
-offsets in the molecular objective while the basis is constrained,
-rather than adding another Hamming template.
+bits K2 worsens both measured metrics compared to K0. The best
+pre-adaptation budget arm's frozen dictionary has a **3.490858 Ha**
+signed, grouping-free/rank-free coefficient-relaxation floor, compared
+with R8's **8.958034 Ha** floor on a different budget-passing dictionary.
+The adapted frozen dictionary lowers that floor to **2.885061 Ha**.
+This isolates the remaining problem: fixed-dictionary weight tuning
+alone cannot fix it; label changes alter the span while preserving
+lookup cost. It is not a bound for the whole family.
 
 ## Reproduce
 
@@ -84,18 +103,7 @@ python "$HERE/dictionary_floors.py" "$S14" "$OUT/floors.json" "$OUT"/m*/diagnost
 python "$HERE/emit_templates.py" "$OUT/m7-k0/diagnostic.npz" "$OUT/check-low3"
 python "$HERE/emit_templates.py" "$OUT/m15-k2/diagnostic.npz" "$OUT/check-all"
 python "$HERE/adapt_offsets.py" "$S14" "$OUT/m3-k0/diagnostic.npz" "$OUT/adapt-low2.json"
-python "$HERE/adapt_offsets.py" "$S14" "$OUT/m7-k0/diagnostic.npz" "$OUT/adapt-low3.json"
+python "$HERE/adapt_offsets.py" "$S14" "$OUT/m7-k0/diagnostic.npz" "$OUT/adapt-low3.json" --archive "$OUT/adapted-low3.npz"
+python "$HERE/emit_templates.py" "$OUT/adapted-low3.npz" "$OUT/check-adapt"
+python "$HERE/dictionary_floors.py" "$S14" "$OUT/adapted-floor.json" "$OUT/adapted-low3.npz"
 ```
-
-### Refit window labels against the molecular objective
-The matched 32-trial continuation on the low3 K0 word table compared weight
-refits alone to molecularly ranked proposals for shared window offsets,
-refitting all affected groups. The latter accepted nine moves and lowered
-official word E2 from 6.896750 to 6.117421 Ha (−11.30%), holding emitted
-DFS T/pass at 1,245 and peak ANGLE Q at 115. The separate low2 pair was
-4.891187 versus 4.857954 Ha, still at 1,700 T/pass. See the [low3
-receipt](receipts/adapt-low3.json) and [low2 receipt](receipts/adapt-low2.json).
-The [pre-adaptation frozen union floor](receipts/dictionary-floors.json)
-was 3.490858 Ha for low3, relaxing group/rank/PSD constraints. No chemistry
-pass or full score is claimed; exhaustive circuit logs above correspond
-to the pre-adaptation fixtures.

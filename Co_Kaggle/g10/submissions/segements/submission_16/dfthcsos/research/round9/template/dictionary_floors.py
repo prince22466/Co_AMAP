@@ -14,6 +14,7 @@ if __name__=="__main__":
     for path in a.diagnostics:
         with np.load(path,allow_pickle=False) as dat:
             r,b,c=dat["w"].shape
-            ans[path.parent.name]=floor(dat["actual"],edges,int(dat["bits"]),r*min(b,c),ref)
+            key=path.parent.name if path.name=="diagnostic.npz" else path.stem
+            ans[key]=floor(dat["actual"],edges,int(dat["bits"]),r*min(b,c),ref)
         a.out.write_text(json.dumps(ans,indent=2)+"\n")
-        print(path.parent.name,ans[path.parent.name],flush=True)
+        print(key,ans[key],flush=True)

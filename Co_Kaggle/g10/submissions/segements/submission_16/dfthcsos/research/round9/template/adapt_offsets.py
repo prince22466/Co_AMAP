@@ -78,16 +78,21 @@ def optim(t,pair,edges,bits,saved,mask,control_count):
         exact=evaluate_words(d,actual,edges,bits)["error_2"]
         np.testing.assert_allclose(exact,saved_error,atol=2e-10)
         arms[name]=dict(error_2=exact,accepted=accepted,resources=resource_rows(actual,bits,w.shape,compile=True))
-    return arms
+    return arms, (u, w, words.reshape(r,b,n-1), actual, tab)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("s14",type=Path);p.add_argument("seed",type=Path);p.add_argument("out",type=Path)
     p.add_argument("--trials",type=int,default=32)
+    p.add_argument("--archive",type=Path)
     a=p.parse_args()
     t,pair,edges=read_target(a.s14)
     with np.load(a.seed,allow_pickle=False) as d:
-        result=optim(t,pair,edges,int(d["bits"]),d,int(d["mask"]),a.trials)
+        bits,mask=int(d["bits"]),int(d["mask"])
+        result, (u,w,words,actual,tab) = optim(t,pair,edges,bits,d,mask,a.trials)
+    if a.archive:
+        np.savez_compressed(a.archive,u=u,w=w,bits=bits,words=words,tree_edges=edges,
+                            actual=actual,templates=tab,mask=mask)
     a.out.write_text(json.dumps({"sha256_seed":hashlib.sha256(a.seed.read_bytes()).hexdigest(),
                                  "trials":a.trials,"arms":result},indent=2)+"\n")
     for k,data in result.items():
