@@ -1,0 +1,10 @@
+# Round 23: whole-group proposals and exact resource-aware admission
+
+**Compact word-kernel best 1.494479928 Ha at verified 1,226 T/pass, peak ANGLE Q128. Official best unchanged at 1.851791×.** The 0.020 Ha E2 gate still rules out every candidate.
+
+- [Witness-guided cohorts](cuts/README.md) beat equal-width residual-only and frozen controls after equal follow-through sweeps: **1.494480 vs 1.505480 vs 1.513304 Ha**. It reaches assembled rank 263. The intervention combines residual/witness-seeded proposals and whole-group Ritz ordering; the control does not isolate those contributions. The [independent mixed lookup](winner/README.md) cut the final stock 1,354 T/pass to **1,226** and passed all 81,920 dirty checks.
+- [Exact rebase during admission](budget/README.md) found a feasible layout for a group the stock-minus-94 approximation rejected in all 20 layouts. After equal follow-through, the exact branch reached **1.498292 Ha** vs **1.505416 Ha** for the calibrated surrogate. The difference is real but small, and a distinct controlled run, not the same cohort.
+- [Fresh physical charts](chart/README.md) independently verified **1,144 T/pass** for a residual-coordinate atlas, but E2 was 4.050458 Ha. A target atlas had fitted rank 300 but worse chemistry. None of 1,200 single-group transplants improved the matched incumbent refit; direct replacement of one group at a time does not couple these dictionaries adequately.
+- [Compiler controls on the unchanged R22 prior](layout/README.md) combined successive output basis offers and mixed actual per-batch cache layouts. The exact lookups fell **1,204→1,180 T/pass**, leaving more projected budget without changing physical orbitals or chemistry. Uniform J9 at low-five and uniformly narrower J8 gave higher cost.
+
+This round favors exact admission and joint geometric changes over a flat compiler discount or support-only heuristics. Continue to require fixed-target chemistry, whole-stack budgeting, and independent lookup checks. No change to the full verification result.
