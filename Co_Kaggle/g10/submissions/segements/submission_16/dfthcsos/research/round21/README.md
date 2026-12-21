@@ -1,0 +1,10 @@
+# Round 21: lookup-aware new orbital rows and two fresh atlases
+
+**Best exact compact diagnostic: 1.617674312 Ha, 6.24% lower than Round 20. Official best unchanged at 1.851791×.** The 0.020 Ha E2 gate still rules out every tested compact design. No new full verifier score.
+
+- [Residual-guided new orbitals](newpool/README.md): 32 new physical rows on Core21, screened using native b6 word edits and local residual coupling. Under matched visits, guided E2 **1.627089 Ha** beat random **1.639816 Ha** and fixed **1.648785 Ha**. The wider guided arm introduced 34 new physical rows across 18 groups and reached **1.617674 Ha** (assembled rank 249). Exact native completion brought its lookup to **1,174 J8 T/pass**, peak Q128; all 81,920 lookup checks passed. λ=52 projection is 108.768M, not a measured score. The [symbolic support check](controls/wide-support.json) gives a stronger **1.345532 Ha** floor for that fixed geometry.
+- [Core width and exact support](controls/README.md): unlocking three more slots per group lowered the baseline itself to 1.665789 Ha at 1,143 T/pass before the new words. Symbolic support check gives 1.400064 Ha as the pre-edit Core21 floor; 235 assembled channels vs 289 present locally highlights cross-group overlap.
+- [Narrow b8 atlas](narrow/README.md): actual lookup **907 T/pass** with full ordered structural support, independently dirty-checked. The group-aware floor was nevertheless **11.099 Ha** at this geometry. The stack is viable under a cost scenario, but these sign recurrences did not provide the right coupled directions.
+- [Separable low/high atlas](packed/README.md): aligned shape reduced the observed b6 lookup to 1,285 T/pass, but still misses the projected cap at λ=52 and has poor chemistry. More banks helped the chemistry screen while making the lookup much bigger.
+
+Don't confuse complete entry support, sum of local ranks, or cost headroom with chemistry. Try target-directed *group* dictionaries with shared lookup structure; favor span variety and weights that remain distinct after stacking, and reject each arm cheaply before expensive full scoring.
