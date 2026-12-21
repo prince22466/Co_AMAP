@@ -67,3 +67,8 @@ current score is  based on 33% of the test data. The final results will be based
 | submission-nb - Version 60 | 0.00963 | [Notebook](submission-nb%20-%20Version%2060.ipynb); V53 plus guarded same-service fan/damper allocation. |
 | submission-nb - Version 61 | 0.00963 | [Notebook](submission-nb%20-%20Version%2061.ipynb); V53 plus pre-opening, fixed-air reheat redistribution on already-running equipment. |
 | submission-nb - Version 62 | 0.00963 | [Notebook](submission-nb%20-%20Version%2062.ipynb); V53 plus measured-tank reranking of existing occupied-heating choices. |
+| submission-nb - Version 63 | Not submitted | [Notebook](submission-nb%20-%20Version%2063.ipynb); V53 plus guarded cooling optimization when only the no-HVAC forecast triggers emergency mode. |
+| submission-nb - Version 64 | Not submitted | [Notebook](submission-nb%20-%20Version%2064.ipynb); V53 plus room-specific setback limits for the highest-risk rooms before weekday recovery. |
+| submission-nb - Version 65 | Not submitted | [Notebook](submission-nb%20-%20Version%2065.ipynb); V53 plus measured-tank MPC rollouts with coil limits and a shared boiler cost estimate. |
+| submission-nb - Version 66 | Not submitted | [Notebook](submission-nb%20-%20Version%2066.ipynb); V53 plus MPC comfort weights aligned to the first scored opening action. |
+>>>>>>> 62c483fbc5bdb45fe54493030e3a9af5ae651020
