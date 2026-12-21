@@ -26,7 +26,7 @@ repairs the chemistry while preserving it. **E2 clears the gate by only
 or a rebuilt archive is equivalent. The recipes regenerate the binaries;
 check the exact canonical submission SHA-256
 `c6a20a7beda97d6182bb6a662b8f3d84566bb12b09078b147237551b82a73781`
-and rerun the full verifier before using a regenerated submission.
+and rerun the full verifier before using a regenerated submission. The exact verified binaries are also available as the [complete ZIP](research/round19/full/artifacts/submission16-r19-verified.zip) and [standalone factorization](research/round19/full/artifacts/submission.npz). The ZIP includes all 15 matching KMB circuit files.
 
 ## Best research candidate: Round 30
 
