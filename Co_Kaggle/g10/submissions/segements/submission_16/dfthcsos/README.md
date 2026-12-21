@@ -2,6 +2,8 @@
 
 **Research draft. The 30× target is not met.** Best verified original arm: **1.851791×** vs S14, with **254,464 default shots** passed. See the [Round 19 summary](research/round19/README.md) and [full verifier receipt](research/round19/full/nineteenth-official.json).
 
+**[Research handoff](HANDOFF.md):** best reproducible verified result, strongest rejected candidate, key experiments, and where to resume. [Round 30 records](research/round30/README.md).
+
 Even without ANGLE work, the current full-size 8,480-T / 631-Q stack would cost **250.347M** at the [optimistic normalization floor](research/RESOURCE_FLOORS.md), 2.238× the 30× ceiling. The full-size track records verified improvements, but the 30× target needs a different stack or factorization. The separate compact chemistry diagnostic is not an official pass.
 
 **Scope:** FeMoCo molecular chemistry only. This branch does not change the
@@ -37,7 +39,7 @@ three-segment geometric-mean leaderboard score.
 | S14 + banked ANF QROM | 2,439,891,732 | 1.375× | Identical original angle words |
 | C28 + refined 11-bit angles + banked ANF | 2,184,154,454 | 1.536× | Full combined run |
 | C28 + margin refinement + gauge + output-basis banking (J4) | 2,024,628,196 | 1.657× | 61,828 Toffolis / 675 qubits |
-| C28 + margin refinement + gauge + output-basis banking (J3) | 2,012,636,803 | 1.667× | Best verified original arm |
+| C28 + margin refinement + gauge + output-basis banking (J3) | 2,012,636,803 | 1.667× | Best in this historical comparison |
 
 Every score in this table is from the unmodified official verifier with
 64 shots per address, not from a word-only screen. Detailed [receipts](results/)
