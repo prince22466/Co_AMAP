@@ -24,7 +24,9 @@ The finite gradient experiment ranks one-column, one-window rotations using the 
 
 [Independent emitted probe](window-proof.json): physical window 8, zero-based angle 21, offset 3 changes 8 decoded orbital projectors across groups 14–16 while retaining exactly **1,088 T/pass at Q128** for J8 (1,339 T/pass at Q122 in the J7 count). All **81,920** dirty/padded XOR and undo applications passed. This particular edit makes matched E2 worse: 2.085487 to 2.099085 Ha.
 
-The resource finding is independent of acceptance: pure-high edits provide a real, exact compiler degree of freedom, not a simulator shortcut. They are too coarse in the tested one-column form. Use these as a cost-neutral basis when proposing target-weighted coordinated masks, or couple to a small measured mixed-rank allowance that can distinguish poorly fit directions from high-impact incumbent rows. Do not spend further attempts ranking only a first-order residual surrogate.
+A third run penalized large tilts of high-weight rows and removed completely dormant columns from the rankings so they could not win the shortlist by scoring zero. Six of eight proposals passed the matched exact local fit, changing 192 angle words at unchanged ANF mixed signatures. The final matched E2 delta was **2.085472866 to 2.085443274 Ha**, a 0.0296 mHa improvement. This is a tiny useful check, not a geometry breakthrough. The matched result and full accounting are in the [live-support screen](window-live-screen.json).
+
+Pure-high edits provide a real, exact compiler degree of freedom, not a simulator shortcut. Gains in the one-column form were too small to continue as the main lane. Use these as a cost-neutral basis when proposing target-weighted coordinated masks, or couple to a small measured mixed-rank allowance that can distinguish poorly fit directions from high-impact incumbent rows. Do not spend further attempts ranking only a first-order residual surrogate.
 
 ## Reproduction
 
@@ -34,6 +36,7 @@ Use the original hydrated FeMoCo FCIDUMP, fixed S14 file, standard six-bit quant
     python atlas_retraction.py "$S14" "$MIX" "$OUT/dense"
     python window_atlas.py "$S14" "$MIX" "$OUT/window" --attempts 8 --sweeps 1 --check
     python window_atlas.py "$S14" "$MIX" "$OUT/window-small" --attempts 12 --sweeps 1 --max-offset 3 --check
+    python window_atlas.py "$S14" "$MIX" "$OUT/window-live" --attempts 8 --sweeps 1 --max-offset 3 --curvature 6 --filter-dormant --check
     python verify_window_probe.py "$S14" "$MIX" "$OUT/probe" --check
 
 These are fixed shifted two-body E2 diagnostics and exact/static ANGLE prices. No E1, complete official verifier pass, candidate promotion, or 30× result is claimed.
