@@ -1,0 +1,5 @@
+# Compaction controls on the first cohort result
+
+Tested chemistry-locking within-group row swaps on the 1.594238 Ha gain-only cohort. A swap also moves its coefficient row, so the normalized molecular Gram is unchanged. For guidance we compared the low-address structure across 64-row windows modulo each window's low-zero word, but accepted only measured native J8 improvements. None of the offered 42 proxy-guided plus 12 seeded random swaps in the first round improved the 1,251 T/pass control, so the bounded search stopped; this is not a global impossibility result. It does not duplicate the separate output-basis dispatch, which actually lowered the bill of a stronger cohort.
+
+Run `python reindex.py S14.npz gain.npz out --rounds 4 --offers 42` with the architecture and scorer imports from Round 21. The receipt pins the unchanged archive and independently re-evaluated molecular error. The [symbolic support check](cohort-coverage.json) gives a **1.287660 Ha** floor for this first cohort geometry versus 1.345532 Ha on the previous wide geometry; it still cannot pass by refitting fixed rows. The reported 19-index necessity also remains.
