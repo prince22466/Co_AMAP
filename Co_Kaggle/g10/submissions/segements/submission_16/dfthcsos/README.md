@@ -1,6 +1,8 @@
 # Submission 16 / DFTHC-SOS research
 
-**Research draft. The 30× target is not met.** Best verified original arm: **1.832×** vs S14 after [Round 6](research/round6/README.md), following **1.830×** in [Round 5](research/round5/README.md), **1.827×** in [Round 4](research/round4/README.md) and **1.713×** in [Round 3](research/round3/README.md).
+**Research draft. The 30× target is not met.** Best verified original arm: **1.849111×** vs S14, with **254,464 default shots** passed. See the [Round 18 summary](research/round18/README.md) and [full verifier receipt](research/round18/full/eighteenth-official.json).
+
+Even without ANGLE work, the current full-size 8,480-T / 631-Q stack would cost **250.347M** at the [optimistic normalization floor](research/RESOURCE_FLOORS.md), 2.238× the 30× ceiling. The full-size track records verified improvements, but the 30× target needs a different stack or factorization. The separate compact chemistry diagnostic is not an official pass.
 
 **Scope:** FeMoCo molecular chemistry only. This branch does not change the
 reference Hamiltonian, the contest verifier, the other contest segments,
