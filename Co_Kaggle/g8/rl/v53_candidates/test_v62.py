@@ -42,7 +42,10 @@ class V62Tests(unittest.TestCase):
     def _forecast_replay(self, tanks):
         return self.a._v62_forecast(tanks, *self.args[:18])
 
-    def _paired_gate(self, *, low_power=True, low_carbon=True, safe=True, settled=True, shortage=True, args=None):
+    def _paired_gate(
+        self, *, low_power=True, low_carbon=True, safe=True, settled=True,
+        shortage=True, no_more_water=True, args=None,
+    ):
         energy = np.asarray([[10.0] * 4, [9.0 if low_power else 10.1] * 4])
         carbon = np.asarray([[8.0] * 4, [7.0 if low_carbon else 8.1] * 4])
         dev = np.zeros((2, 4, self.a.horizon, 1))
@@ -52,8 +55,11 @@ class V62Tests(unittest.TestCase):
         terminal[1, 3, 0] = 0.1 if not settled else 0.0
         missing_heat = np.full((2, 4), 0.2 if shortage else 0.0)
         valid = np.ones(2, dtype=bool)
+        water = np.full((2, 4, self.a.horizon, 1), 0.1)
+        if not no_more_water:
+            water[1, 3, 5, 0] = 0.11
         with patch.object(self.original_type, "_rollout_score", return_value=self.nominal_costs):
-            with patch.object(self.a, "_v62_forecast", return_value=(energy, carbon, dev, terminal, missing_heat, valid)):
+            with patch.object(self.a, "_v62_forecast", return_value=(energy, carbon, dev, terminal, missing_heat, valid, water)):
                 return self.a._rollout_score(*(self.args if args is None else args))
 
     def test_tank_forecast_changes_availability_and_retains_v53_command_function(self):
@@ -75,7 +81,7 @@ class V62Tests(unittest.TestCase):
         self.assertEqual(self.a.decisions["v62_cold_tank_rerank"], 1)
 
     def test_any_unfavorable_dimension_leaves_v53_scores_unchanged(self):
-        for failure in ("low_power", "low_carbon", "safe", "settled", "shortage"):
+        for failure in ("low_power", "low_carbon", "safe", "settled", "shortage", "no_more_water"):
             with self.subTest(failure=failure):
                 np.testing.assert_array_equal(self._paired_gate(**{failure: False}), self.nominal_costs)
 
@@ -87,8 +93,27 @@ class V62Tests(unittest.TestCase):
         for case in (less_air, no_heat):
             np.testing.assert_array_equal(self._paired_gate(args=case), self.nominal_costs)
 
-    def test_numeric_v53_menu_can_rerank_without_mocking_the_forecast(self):
-        # A known-answer synthetic two-room trace, not a simulator score.
+    def test_never_increase_any_room_valve_or_change_peak(self):
+        more = list(self.args)
+        more[5] = np.array([[0.10], [0.11]])
+        changed_peak = list(self.args)
+        changed_peak[5] = np.array([[0.10], [0.09]])
+        for case in (more, changed_peak):
+            np.testing.assert_array_equal(self._paired_gate(args=case), self.nominal_costs)
+
+    def test_cold_water_limits_discharge_and_does_not_discount_gas(self):
+        a = self.a
+        air, supply, valve = np.array([0.05, 0.50]), np.array([295.0, 295.0]), np.array([1.0, 0.05])
+        delivered, nominal, billed = a._v62_coil_rates(air, supply, 307.0, valve)
+        np.testing.assert_allclose(supply[0] + delivered[0] / air[0], 307.0)
+        self.assertAlmostEqual(supply[0] + nominal[0] / air[0], a.DISCHARGE)
+        self.assertTrue(np.all(delivered < nominal))
+        self.assertTrue(np.all(billed >= nominal))
+        np.testing.assert_allclose(billed, delivered + valve * a.WATER * (350.0 - 307.0))
+
+    def test_previously_admitted_real_menu_water_increase_is_rejected(self):
+        # Earlier V62 chose sync_heat_6.5 in this synthetic trace, despite
+        # raising both valves and the AHU's peak reheat request over V53.
         a = self.a
         a.ctx_people = 5.0
         a.ctx_hod = 10.0
@@ -113,14 +138,33 @@ class V62Tests(unittest.TestCase):
             *a._step_weights(a.horizon, True, True),
         )
         baseline = a._v62_incumbent(self.original_type._rollout_score(a, *args))
-        picked = a._v62_incumbent(a._rollout_score(*args))
+        oversupplied = labels.index("sync_heat_6.5")
         self.assertEqual(labels[baseline], "sync_heat_3.0")
-        self.assertEqual(labels[picked], "sync_heat_6.5")
-        energy, carbon, dev, terminal, _, _ = a._v62_forecast(a._v62_tank_path(), *args[:18])
-        self.assertTrue(np.all(energy[picked] < energy[baseline]))
-        self.assertTrue(np.all(carbon[picked] < carbon[baseline]))
-        self.assertTrue(np.all(dev[picked] <= dev[baseline] + a.EPS))
-        self.assertTrue(np.all(terminal[picked] <= terminal[baseline] + a.EPS))
+        self.assertTrue(np.all(valves[oversupplied] > valves[baseline]))
+        a.decisions.clear()
+        rejected = a._rollout_score(*args)
+        self.assertEqual(a._v62_incumbent(rejected), baseline)
+        self.assertNotIn("v62_cold_tank_rerank", a.decisions)
+
+    def test_numeric_same_water_fan_trim_can_pass_unmocked(self):
+        # Both supplied menu entries can deliver this airflow with a damper
+        # opening <= 1. They differ only in peak fan pressure.
+        a = self.a
+        a.ctx_hod = 8.0
+        args = list(self.args)
+        args[3] = np.array([1.5, 1.0])
+        args[4] = np.full((2, 1), 0.75)
+        args[5] = np.full((2, 1), 0.04)
+        args[8] = args[9] = np.array([293.0])
+        original = self.original_type._rollout_score(a, *args)
+        self.assertEqual(a._v62_incumbent(original), 0)
+        self.assertEqual(a._v62_incumbent(a._rollout_score(*args)), 1)
+        energy, carbon, dev, terminal, _, _, water = a._v62_forecast(a._v62_tank_path(), *args[:18])
+        np.testing.assert_array_equal(water[1], water[0])
+        np.testing.assert_array_equal(dev[1], dev[0])
+        np.testing.assert_array_equal(terminal[1], terminal[0])
+        self.assertTrue(np.all(energy[1] < energy[0]))
+        self.assertTrue(np.all(carbon[1] < carbon[0]))
 
     def test_tank_or_occupancy_unavailable_and_disabled_use_v53_exactly(self):
         for field, value in (

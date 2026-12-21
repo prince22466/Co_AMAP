@@ -25,6 +25,7 @@ COMPONENTS = ("comfort", "energy", "carbon")
 
 def replay(job):
     version, root, config, seed, steps = job
+    config_digest = hashlib.sha256(config.read_bytes()).hexdigest()
     random.seed(seed)
     np.random.seed(seed)
     if str(root) not in sys.path:
@@ -45,9 +46,24 @@ def replay(job):
             parts = dict.fromkeys(COMPONENTS, 0.0)
             start = time.monotonic()
             commands = hashlib.sha256()
+            totals = {}
+            previous_counters = {}
+            previous_dict = None
             for step in range(1, steps + 1):
                 action = validate_action(policy.get_action(obs), spec)
-                for key in ('continuous_action', 'discrete_action'):
+                counters = getattr(policy.actor, "decisions", None)
+                if counters is not None:
+                    # An invalid-observation fallback can replace the actor's
+                    # dictionary. Do not lose earlier interventions on reset.
+                    if counters is not previous_dict:
+                        previous_counters = {}
+                        previous_dict = counters
+                    for key, n in counters.items():
+                        if isinstance(n, (int, np.integer)):
+                            prev = previous_counters.get(key, 0)
+                            totals[key] = totals.get(key, 0) + max(0, int(n) - prev)
+                            previous_counters[key] = int(n)
+                for key in ("continuous_action", "discrete_action"):
                     commands.update(action[key].tobytes())
                 obs, reward, terminated, truncated, _ = env.step(action)
                 _, response = env.get_reward_info_and_response()
@@ -61,24 +77,23 @@ def replay(job):
                     raise ValueError(f"Score component mismatch at {config}/{step}")
                 for key in parts:
                     parts[key] += terms[key]
-                if (terminated or truncated) and step != steps:
+                if truncated or (terminated and step != steps):
                     raise RuntimeError(f"Simulator stopped early: {config}/{step}")
+            if hashlib.sha256(config.read_bytes()).hexdigest() != config_digest:
+                raise RuntimeError(f"Scenario configuration changed during replay: {config}")
             means = {k: v / steps for k, v in parts.items()}
             return {
                 "version": version,
                 "config": (config.relative_to(root).as_posix() if config.is_relative_to(root)
                            else str(config)),
-                "config_sha256": hashlib.sha256(config.read_bytes()).hexdigest(),
+                "config_sha256": config_digest,
                 "commands_sha256": commands.hexdigest(),
                 "seed": seed,
                 "steps": steps,
                 "loss": sum(means.values()),
                 **means,
                 "elapsed_seconds": time.monotonic() - start,
-                "actor_counters": {
-                    str(k): int(v) for k, v in getattr(policy.actor, "decisions", {}).items()
-                    if isinstance(v, (int, np.integer))
-                },
+                "actor_counters": totals,
             }
         finally:
             env.close()
@@ -99,6 +114,8 @@ def paired_summary(rows):
         matched = {key[:3]: row for key, row in by_key.items() if key[-1] == version}
         if matched.keys() != baselines.keys():
             raise ValueError(f"Unpaired version {version}")
+        if any(row["config_sha256"] != baselines[key]["config_sha256"] for key, row in matched.items()):
+            raise ValueError(f"Scenario configuration mismatch for version {version}")
         # Average stochastic seeds within a scenario, then weight scenarios equally.
         configs = sorted({key[0] for key in matched})
         metrics = ("loss", *COMPONENTS)
@@ -132,6 +149,8 @@ def main():
     versions = [53, *(args.version or LABELS)]
     if not 1 <= args.steps <= FULL_STEPS or args.workers < 1:
         parser.error("Choose 1–8,640 steps and at least one worker")
+    if any(not 0 <= seed < 2**32 for seed in args.seed):
+        parser.error("Use an unsigned 32-bit simulator seed")
     if len(set(cases)) != len(cases) or len(set(args.seed)) != len(args.seed) or len(set(versions)) != len(versions):
         parser.error("Duplicate scenario, seed, or version")
     if any(not c.is_file() for c in cases) or target.exists() or target.is_relative_to(root):

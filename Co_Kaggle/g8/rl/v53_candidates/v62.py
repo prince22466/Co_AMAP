@@ -38,6 +38,24 @@ class TankAwareHeatingActor(AdaptiveBuildingActor):
             return 0
         return idx
 
+    def _v62_coil_rates(self, air, supply, tank, valve):
+        """Keep air-side heat separate from the 350 K gas billing proxy."""
+        water_capacity = valve * self.WATER
+        delivered = np.minimum(
+            water_capacity * np.maximum(0.0, tank - supply),
+            air * np.maximum(0.0, np.minimum(tank, self.DISCHARGE) - supply),
+        )
+        nominal = np.minimum(
+            water_capacity * np.maximum(0.0, 350.0 - supply),
+            air * np.maximum(0.0, self.DISCHARGE - supply),
+        )
+        # The stock gas meter heats return water to the *commanded* supply
+        # setpoint. Restore that temperature lift in the flow term; reported
+        # useful heat can be low simply because the water has not caught up.
+        uplift = water_capacity * np.maximum(0.0, 350.0 - tank)
+        billed = np.maximum(nominal, delivered + uplift)
+        return delivered, nominal, billed
+
     def _v62_forecast(
         self, tank_path, run0, sat0, recirc0, peak0, air0, valve0, outside,
         area, current, idle, gain, mem, real_low, real_high, inner_low,
@@ -59,13 +77,13 @@ class TankAwareHeatingActor(AdaptiveBuildingActor):
         min_damper = limits.min_damper if limits else 0.10
         flow_cap = self.hvac_id.get_ahu_max_flow(self._cur_ahu_idx, emergency=False)
         fan_coeff = 200.0 / (1000.0 * self.FAN_EFF * self.AIR_RHO_CP)
-        pump_coeff = (0.108 * math.sqrt(20.0) / 3600.0) * (2000.0 / 0.98)
         safe_lo = np.where(vacant, real_low - self.vacant_widen_k, real_low + safe_margin)
         safe_hi = np.where(vacant, real_high + self.vacant_widen_k, real_high - safe_margin)
         valid = np.ones(4 * n, dtype=bool)
         energy = np.zeros(4 * n)
         carbon = np.zeros(4 * n)
         deficits = []
+        water = []
         first_undelivered = None
 
         for h, temperatures in enumerate(tank_path):
@@ -100,19 +118,17 @@ class TankAwareHeatingActor(AdaptiveBuildingActor):
                 peak = np.maximum(min_peak, flow.max(axis=1))
                 air = self.AIR * peak[:, None] * np.maximum(min_damper, flow / peak[:, None])
                 air[~run] = 0.0
-                reheat = np.clip(lower - air * (sup - inner_low), 0.0, air * (self.DISCHARGE - sup))
+                transferable = air * np.maximum(0.0, np.minimum(tank, self.DISCHARGE) - sup)
+                reheat = np.clip(lower - air * (sup - inner_low), 0.0, transferable)
                 # Continuation can compensate for limited water, bounded by valve capacity.
                 valve = np.minimum(1.0, reheat / (self.WATER * np.maximum(1.0, tank - sup)))
                 valve[~run] = 0.0
 
             mixed = recirc * (x @ area + supply_corner) + (1.0 - recirc) * outside
             supply = np.minimum(sat, mixed)[:, None]
-            discharge_cap = air * np.maximum(0.0, self.DISCHARGE - supply)
-            reheat = np.minimum(valve * self.WATER * np.maximum(0.0, tank - supply), discharge_cap)
+            reheat, nominal, billed = self._v62_coil_rates(air, supply, tank, valve)
+            water.append(valve.reshape(n, 4, width))
             if h == 0:
-                nominal = np.minimum(
-                    valve * self.WATER * np.maximum(0.0, 350.0 - supply), discharge_cap
-                )
                 first_undelivered = (nominal - reheat).sum(axis=1).reshape(n, 4)
             x, free = self._advance(
                 x, free + drift_corner if h == 0 else free,
@@ -125,19 +141,20 @@ class TankAwareHeatingActor(AdaptiveBuildingActor):
             valid &= air_sum <= flow_cap * self.AIR_RHO_CP + self.EPS
             fan = air_sum * fan_coeff * peak ** 2 * (2.0 - recirc)
             cooling_kw = air_sum * np.maximum(0.0, mixed - supply[:, 0]) / self.COOL_COP
-            pump = pump_coeff * valve.sum(axis=1) * valve.max(axis=1) ** 2
-            elec = fan + cooling_kw + pump
-            heat = reheat.sum(axis=1)
-            # Same model prices for matched alternatives; no assertion about actual kWh.
-            energy += elec * price + heat * self.GAS_PRICE_USD_KWH
-            carbon += elec * grid + heat * self.GAS_CARBON_KG_KWH
+            # A local pressure estimate cannot determine the building's pump
+            # draw. The water-order guard below is conservative about demand;
+            # do not count any assumed pump savings in this comparison.
+            elec = fan + cooling_kw
+            gas = billed.sum(axis=1)
+            energy += elec * price + gas * self.GAS_PRICE_USD_KWH
+            carbon += elec * grid + gas * self.GAS_CARBON_KG_KWH
 
         # Do not export heating debt at horizon end on the likely occupied band.
         terminal_shortfall = np.maximum(0.0, inner_low - np.minimum(x, free)).reshape(n, 4, width)
         return (
             energy.reshape(n, 4), carbon.reshape(n, 4),
             np.stack(deficits, axis=2), terminal_shortfall,
-            first_undelivered, valid.reshape(n, 4).all(axis=1),
+            first_undelivered, valid.reshape(n, 4).all(axis=1), np.stack(water, axis=2),
         )
 
     def _rollout_score(
@@ -170,9 +187,15 @@ class TankAwareHeatingActor(AdaptiveBuildingActor):
         eligible = run0 & np.isfinite(original) & np.any(valve0 > 1e-4, axis=1)
         eligible &= np.all(outside_air >= outside_air[incumbent] - self.EPS, axis=1)
         eligible &= peak0 <= math.sqrt(10.0) + self.EPS
+        # V53 scales *all* valve commands by the building-wide maximum.
+        # Keep this AHU's peak identical, so each actual encoded command
+        # and the shared pressure can be compared at the same scale for
+        # any fixed requests made by the other AHUs.
+        eligible &= valve0.max(axis=1) == valve0[incumbent].max()
+        eligible &= np.all(valve0 <= valve0[incumbent], axis=1)
         if np.count_nonzero(eligible) < 2:
             return original
-        energy, carbon, dev, terminal, missing_heat, valid = self._v62_forecast(
+        energy, carbon, dev, terminal, missing_heat, valid, water = self._v62_forecast(
             tank_path, run0, sat0, recirc0, peak0, air0, valve0, outside, weights_area,
             current, idle, gain, mem, real_low, real_high, inner_low, inner_high,
             safe_margin, vacant,
@@ -190,6 +213,7 @@ class TankAwareHeatingActor(AdaptiveBuildingActor):
         winners &= np.all(carbon < frac * carbon[incumbent] - self.EPS, axis=1)
         winners &= np.all(dev <= dev[incumbent] + self.EPS, axis=(1, 2, 3))
         winners &= np.all(terminal <= terminal[incumbent] + self.EPS, axis=(1, 2))
+        winners &= np.all(water <= water[incumbent], axis=(1, 2, 3))
         if not np.any(winners):
             return original
         # Nominate the best admissible nominal candidate through the stock selector.

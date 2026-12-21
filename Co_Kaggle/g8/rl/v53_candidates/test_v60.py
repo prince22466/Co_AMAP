@@ -1,4 +1,5 @@
 """Model and gate tests for V60; these do not measure simulator score."""
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -33,6 +34,8 @@ class SameServiceTests(unittest.TestCase):
             "prices": (.16, .088),
         }
         args.update(changes)
+        if "incumbent_air" not in args:
+            args["incumbent_air"] = self.air(a, args["pressure_cmd"], args["damper_cmd"])
         return a, args, a._v60_alternative(**args)
 
     def air(self, a, pressure_cmd, damper_cmd):
@@ -43,26 +46,33 @@ class SameServiceTests(unittest.TestCase):
     def test_lower_pressure_reproduces_room_flow_and_preserves_outdoor_air(self):
         a, b, result = self.alternative()
         self.assertIsNotNone(result)
-        pressure, recirc, damper = result
+        pressure, damper = result
         self.assertLess(pressure, b["pressure_cmd"])
-        self.assertEqual(recirc, b["recirc_cmd"])
         before = self.air(a, b["pressure_cmd"], b["damper_cmd"])
         after = self.air(a, pressure, damper)
         np.testing.assert_allclose(before, after, rtol=0., atol=a.V60_AIR_TOL)
         self.assertTrue(np.all(after >= before - 1e-12))
 
-    def test_fully_open_economizer_path_has_equal_supply_in_both_corners(self):
+    def test_full_open_room_abstains_instead_of_changing_mixing(self):
+        # The old mixing branch accepted r=0.675 from r=0.70 here.
+        # At a true return of 294.2 K, after lagged forecasts of 295.5–296 K,
+        # that would lower actual supply from 289.0 K to 288.61 K.
         a, b, result = self.alternative(
-            outside=280., supply_cmd=-1.0, damper_cmd=np.array([.3, 1.], dtype=np.float32))
+            outside=277., supply_cmd=-.60, current=np.array([295.5, 296.]),
+            damper_cmd=np.array([.3, 1.], dtype=np.float32),
+        )
+        self.assertIsNone(result)
+
+    def test_configured_floors_and_decoded_incumbent_mismatch(self):
+        a, b, result = self.alternative(min_pressure=390.)
         self.assertIsNotNone(result)
-        pressure, recirc, damper = result
-        self.assertEqual(pressure, b["pressure_cmd"])  # no pressure headroom
-        self.assertLess(recirc, b["recirc_cmd"])
-        np.testing.assert_array_equal(damper, b["damper_cmd"])
-        for return_air in (299.0, 300.0):
-            old_mix = 280. + .5 * (1. + b["recirc_cmd"]) * (return_air - 280.)
-            new_mix = 280. + .5 * (1. + recirc) * (return_air - 280.)
-            self.assertEqual(min(285.0, old_mix), min(285.0, new_mix))
+        pressure, damper = result
+        self.assertGreaterEqual(1000. * (1. + pressure), 390.)
+        before = self.air(a, b["pressure_cmd"], b["damper_cmd"])
+        np.testing.assert_allclose(before, self.air(a, pressure, damper), rtol=0., atol=a.V60_AIR_TOL)
+        self.assertIsNone(self.alternative(a, min_damper=0.5)[2])
+        self.assertIsNone(self.alternative(a, min_pressure=450.)[2])
+        self.assertIsNone(self.alternative(a, incumbent_air=np.array([.4, .4]))[2])
 
     def test_fail_closed_if_no_economic_room_flow_or_supply_headroom(self):
         a = self.Actor(None)
@@ -77,6 +87,26 @@ class SameServiceTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertIsNone(self.alternative(a, **changes)[2])
 
+    def test_observed_running_pressure_is_a_conservative_floor_bound(self):
+        a = self.Actor(None)
+        a.baseline = SimpleNamespace(
+            building_meta_data={"observation_normalization_metadata": {}},
+            fields={"ahs_ahu_7_supply_air_static_pressure_sensor": 0,
+                    "ahs_ahu_7_outside_air_temperature_sensor": 1,
+                    "ahs_ahu_1_supply_air_static_pressure_sensor": 2},
+            _value=lambda obs, k: float(obs[k]),
+        )
+        a._cur_ahu_idx = 0
+        for reading, expected in ((0.0, None), (400.0, 400.001),
+                                  (200.0, 200.001), (600.0, 200.001)):
+            a._v60_observation = [reading, 270.0, 100.0]
+            if expected is None:
+                self.assertIsNone(a._v60_pressure_floor({"outdoor": 1}))
+            else:
+                self.assertAlmostEqual(a._v60_pressure_floor({"outdoor": 1}), expected)
+        a.reset()
+        self.assertEqual(a._v60_pressure_upper, {})
+
     def test_dispatch_runs_v53_once_and_changes_only_allocation(self):
         unit = {"run": 0, "pressure": 0, "recirc": 1, "supply": 2,
                 "zones": [{"damper": 3, "valve": 5}, {"damper": 4, "valve": 6}]}
@@ -85,13 +115,15 @@ class SameServiceTests(unittest.TestCase):
                                     (True, "emergency_tail_safe")):
             with self.subTest(same_service=same_service, label=label):
                 a = self.Actor(None, same_service=same_service)
+                a.baseline = SimpleNamespace(building_meta_data={"min_static_pressure": 200.0})
                 a.ctx_now = True
                 a.ctx_hod = 12.0
                 a.slices[id(unit)] = slice(0, 2)
                 a.areas[id(unit)] = np.array([.55, .45])
                 a.hvac_id = self.Equipment()
                 a._cur_ahu_idx = 0
-                result = tuple(np.array([.5, .4]) for _ in range(3))
+                result = (self.air(a, float(initial[0]), initial[3:5]), np.array([.5, .4]),
+                          np.array([.5, .4]))
 
                 def incumbent(*args, **kwargs):
                     continuous, discrete = args[-2:]
@@ -108,7 +140,7 @@ class SameServiceTests(unittest.TestCase):
                 dispatch.assert_called_once()
                 self.assertIs(got, result)
                 np.testing.assert_array_equal(discrete, [1, 0])
-                np.testing.assert_array_equal(continuous[[2, 5, 6, 7, 8]], initial[[2, 5, 6, 7, 8]])
+                np.testing.assert_array_equal(continuous[[1, 2, 5, 6, 7, 8]], initial[[1, 2, 5, 6, 7, 8]])
                 if same_service and label != "emergency_tail_safe":
                     self.assertLess(continuous[0], initial[0])
                     self.assertEqual(a.decisions["v60_same_service"], 1)

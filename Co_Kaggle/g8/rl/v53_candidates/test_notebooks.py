@@ -73,12 +73,16 @@ class NotebookTests(unittest.TestCase):
         for config, seed, delta in (("x", 1, -.02), ("x", 2, -.02), ("y", 1, .06)):
             for version, loss in ((53, .10), (60, .10 + delta)):
                 rows.append(dict(config=config, seed=seed, steps=8640, version=version,
-                                 loss=loss, comfort=0.0, energy=loss, carbon=0.0))
+                                 loss=loss, comfort=0.0, energy=loss, carbon=0.0,
+                                 config_sha256=config))
         got = paired_summary(rows)["60"]
         self.assertAlmostEqual(got["delta_vs_v53"]["loss"], .02)
         self.assertEqual(got["wins"], 2)
         with self.assertRaises(ValueError):
             paired_summary(rows[:-1])
+        rows[-1]["config_sha256"] = "changed"
+        with self.assertRaisesRegex(ValueError, "configuration mismatch"):
+            paired_summary(rows)
 
 
 if __name__ == "__main__":
