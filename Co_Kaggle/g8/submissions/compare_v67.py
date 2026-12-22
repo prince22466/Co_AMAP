@@ -7,7 +7,10 @@ Use --floor-plan to compare V67 with and without early perimeter heating.
 Use --geometry to compare V67 control with and without wall exchange.
 Use --forecasts to compare forecasts on identical default V67 trajectories.
 Use --emergencies --all-windows to compare V53, V67 and prevention on matched
-occupancy. Without --all-windows, select a single suite as usual.
+occupancy with Experiment D disabled. Without --all-windows, select a single suite.
+Use --dynamic-setback to compare V67 with Experiment D off and on, keeping
+emergency prevention enabled. Use --weeknights for two ordinary workday nights.
+Use --dynamic-setback --full-suite for all 20 matched windows.
 Use --layouts for a Sunday start under the same Fairbanks weather in four buildings.
 Use --validation for two additional Sunday starts outside the original 16 windows.
 """
@@ -59,6 +62,12 @@ LAYOUTS = {
 VALIDATION = {
     "fairbanks_jan22": (FAIRBANKS, "2023-01-22 06:00", 38),
     "phoenix_aug06": (PHOENIX, "2023-08-06 06:00", 38),
+}
+
+
+WEEKNIGHTS = {
+    "fairbanks_tue": (FAIRBANKS, "2023-02-07 17:00", 27),
+    "phoenix_tue": (PHOENIX, "2023-07-18 17:00", 27),
 }
 
 
@@ -114,6 +123,8 @@ class EmergencyAudit:
         self.steps = self.calls = self.episodes = self.forecast_only = 0
         self.cold = self.hot = self.mixed = self.emergency_steps = 0
         self.comfort = self.loss = self.energy_during = 0.0
+        self.occupied = self.occupied_cold = self.occupied_hot = 0
+        self.energy = self.carbon = 0.0
         self.previous = set()
         self.pending = set()
 
@@ -150,11 +161,23 @@ class EmergencyAudit:
             # request would advance the stochastic occupancy process.
             info, result = reward()
             self.record(self.pending, result)
+            self.record_rooms(info, policy.baseline.comfort)
+            self.energy += 0.2 * result.normalized_energy_cost
+            self.carbon += 0.2 * result.normalized_carbon_emission
             self.pending.clear()
             return info, result
 
         actor._dispatch_emergency = dispatch
         env.get_reward_info_and_response = capture
+
+    def record_rooms(self, info, comfort):
+        """Count actual occupied room-steps separately from controller estimates."""
+        lo, hi = comfort
+        for room in info.zone_reward_infos.values():
+            if room.average_occupancy > 0:
+                self.occupied += 1
+                self.occupied_cold += int(room.zone_air_temperature < lo - 2.0)
+                self.occupied_hot += int(room.zone_air_temperature > hi + 1.5)
 
     def record(self, units, result):
         self.steps += 1
@@ -175,17 +198,27 @@ class EmergencyAudit:
               f"  episodes={self.episodes}  mean_minutes={minutes:.2f}"
               f"  cold={self.cold}  hot={self.hot}  mixed={self.mixed}  forecast_only={self.forecast_only}"
               f"  emergency_steps={self.emergency_steps}  coincident_cost={self.energy_during:.6f}"
+              f"  current_calls={self.cold+self.hot+self.mixed}"
+              f"  occupied_room_steps={self.occupied}  occupied_cold={self.occupied_cold}"
+              f"  occupied_hot={self.occupied_hot}  energy={self.energy/self.steps:.10f}"
+              f"  carbon={self.carbon/self.steps:.10f}"
               f"  discomfort={self.comfort/self.steps:.10f}  loss={self.loss/self.steps:.10f}", flush=True)
 
 
-def audit_emergencies(scenarios, cases):
-    runs = [(53, False, "V53"), (67, False, "V67"), (67, True, "V67+prevention")]
+def audit_emergencies(scenarios, cases, *, dynamic=False):
+    if dynamic:
+        runs = [(67, True, False, "V67"), (67, True, True, "V67+dynamic")]
+    else:
+        runs = [(53, False, False, "V53"), (67, False, False, "V67"),
+                (67, True, False, "V67+prevention")]
     audits = [EmergencyAudit() for _ in runs]
     for case in cases:
         reference = None
-        for (version, prevention, label), audit in zip(runs, audits):
+        for (version, prevention, setback, label), audit in zip(runs, audits):
             before = audit.calls, audit.steps, audit.loss
-            losses, people = rollout(version, *scenarios[case], prevention=prevention, audit=audit)
+            losses, people = rollout(
+                version, *scenarios[case], prevention=prevention, dynamic_setback=setback, audit=audit,
+            )
             if reference is None:
                 reference = people
             np.testing.assert_array_equal(reference, people)
@@ -193,9 +226,13 @@ def audit_emergencies(scenarios, cases):
                 raise RuntimeError("Expected one reward per control step")
             np.testing.assert_allclose(audit.loss - before[2], losses.sum(), rtol=1e-6, atol=1e-8)
             print(f"{case}  {label}  calls={audit.calls-before[0]}  loss={losses.mean():.9f}", flush=True)
-    for (_, _, name), audit in zip(runs, audits):
+    for (_, _, _, name), audit in zip(runs, audits):
         audit.report(name)
-    _, base, trial = audits
+    base, trial = audits[-2:]
+    if dynamic:
+        if base.loss > 0:
+            print(f"Change in loss {trial.loss/base.loss-1:+.3%}")
+        return
     if base.calls:
         passed = (2 * trial.calls <= base.calls and trial.comfort <= base.comfort
                   and trial.loss <= base.loss)
@@ -203,7 +240,8 @@ def audit_emergencies(scenarios, cases):
 
 
 def rollout(version, scenario, start, hours, notebook=None, *, report_exposure=False,
-            floor_plan=False, geometry=False, forecasts=None, prevention=None, audit=None):
+            floor_plan=False, geometry=False, forecasts=None, prevention=None, audit=None,
+            dynamic_setback=None):
     root = default_data_root()
     directory = root / "smart_buildings" / "training_scenarios" / scenario
     notebook = notebook or Path(__file__).with_name(f"submission-nb - Version {version}.ipynb")
@@ -230,6 +268,8 @@ def rollout(version, scenario, start, hours, notebook=None, *, report_exposure=F
         policy = factory(meta, spec)
         if version == 67 and prevention is not None:
             policy.actor.prevent_emergencies = prevention
+        if version == 67 and dynamic_setback is not None:
+            policy.actor.dynamic_setback = dynamic_setback
         if geometry:
             policy.actor.geometry_control = True
         if floor_plan:
@@ -263,6 +303,8 @@ def rollout(version, scenario, start, hours, notebook=None, *, report_exposure=F
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--full-suite", action="store_true", help="Run all 20 windows")
+    group.add_argument("--weeknights", action="store_true", help="Run the two Tuesday starts")
     group.add_argument("--validation", action="store_true", help="Run the two additional Sunday starts")
     group.add_argument("--all-windows", action="store_true", help="Run the original 16 windows")
     group.add_argument("--layouts", action="store_true", help="Compare layouts in Fairbanks")
@@ -270,15 +312,22 @@ def main():
     reference_group = parser.add_mutually_exclusive_group()
     reference_group.add_argument("--floor-plan", action="store_true",
                                  help="Compare default V67 with its floor-plan experiment")
+    reference_group.add_argument("--dynamic-setback", action="store_true",
+                                 help="Compare V67 with room-specific setback disabled and enabled")
     reference_group.add_argument("--emergencies", action="store_true", help="Audit emergency calls and loss")
     reference_group.add_argument("--geometry", action="store_true", help="Enable wall exchange in MPC")
     reference_group.add_argument("--forecasts", action="store_true", help="Measure forecast errors only")
     reference_group.add_argument("--baseline-notebook", type=Path, help="Local copy of the earlier V67")
-    parser.add_argument("cases", nargs="*", help=", ".join([*WEEKENDS, *HOLIDAYS, *LAYOUTS, *VALIDATION]))
+    full_suite = {**WEEKENDS, **HOLIDAYS, **LAYOUTS, **VALIDATION, **WEEKNIGHTS}
+    parser.add_argument("cases", nargs="*", help=", ".join(full_suite))
     args = parser.parse_args()
     scenarios = LAYOUTS if args.layouts else HOLIDAYS if args.holidays else WEEKENDS
-    if args.all_windows:
+    if args.full_suite:
+        scenarios = full_suite
+    elif args.all_windows:
         scenarios = {**WEEKENDS, **HOLIDAYS, **LAYOUTS}
+    elif args.weeknights:
+        scenarios = WEEKNIGHTS
     elif args.validation:
         scenarios = VALIDATION
     cases = args.cases or list(scenarios)
@@ -288,8 +337,8 @@ def main():
     trial_name = "V67+floor" if args.floor_plan else "V67"
     if args.geometry:
         trial_name = "V67+walls"
-    if args.emergencies:
-        audit_emergencies(scenarios, cases)
+    if args.emergencies or args.dynamic_setback:
+        audit_emergencies(scenarios, cases, dynamic=args.dynamic_setback)
         return
     if args.forecasts:
         total_errors = np.zeros((len(HORIZONS), 3))

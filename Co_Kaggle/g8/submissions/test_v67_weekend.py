@@ -86,7 +86,8 @@ class WeekendTest(unittest.TestCase):
         self.assertGreater(late[0][0], early[0][0])
         self.assertLess(late[1][0], early[1][0])
 
-    def test_weekday_actions_match_v53_without_prevention(self):
+    def test_weekday_actions_match_v53_without_prevention_or_dynamic_setback(self):
+        self.actor.dynamic_setback = False
         self.actor.prevent_emergencies = False
         old = policy(53)
         for obs in [observation(2, 22), observation(3, 4), observation(3, 5, soon=True),
@@ -94,6 +95,107 @@ class WeekendTest(unittest.TestCase):
             reference, actual = old.get_action(obs), self.p.get_action(obs)
             for key in reference:
                 np.testing.assert_array_equal(reference[key], actual[key])
+
+
+class RecoverableSetbackTest(unittest.TestCase):
+    def setUp(self):
+        self.p = policy(67)
+        self.a = self.p.actor
+        self.assertTrue(self.a.dynamic_setback)
+        self.a.dynamic_setback = True
+        self.p.get_action(observation(2, 4))
+        self.base = self.p.baseline
+        self.r = self.a.response
+
+    def band(self):
+        return self.a._night_setback_band(self.base, 294., 297.)
+
+    def test_room_gain_and_recovery_deadline(self):
+        unit = self.base.ahus[0]
+        self.a.slices[id(unit)] = slice(0, 2)
+        self.a.areas[id(unit)] = np.array([0.5, 0.5])
+        self.r.gain = np.array([0.02, 0.5])
+        temp = np.array([293., 293.])
+        self.r.material_forecast = (temp, temp)
+        self.assertIsNone(self.a.hours_until_next_occupancy)
+        self.assertEqual(self.a.weekday_recovery_hours, 2.)
+        early = self.band()
+        self.a.weekday_recovery_hours = 1.25
+        low, high = self.band()
+        self.assertGreater(low[0], 294 - 14)
+        self.assertLess(high[0], 297 + 14)
+        self.assertGreater(low[0], low[1])
+        self.assertLess(high[0], high[1])
+        self.assertGreater(low[0], early[0][0])
+        self.assertLess(high[0], early[1][0])
+
+    def test_forecast_drift_and_material_fallback(self):
+        temp = np.array([294.])
+        self.r.gain[:] = 0.02
+        self.r.material_forecast = (temp, temp)
+        original = self.band()
+        self.r.wall_forecast = (temp, temp - 0.1)
+        self.assertGreater(self.band()[0][0], original[0][0])
+        self.r.wall_forecast = (temp, temp + 0.1)
+        self.assertLess(self.band()[1][0], original[1][0])
+        self.r.wall_forecast = None
+        np.testing.assert_array_equal(self.band(), original)
+
+    def test_tank_and_shared_flow_limit(self):
+        temp = np.array([294.])
+        self.r.gain[:] = 0.02
+        self.r.material_forecast = (temp, temp)
+        self.a.instant_boiler = False
+        self.a.ctx_tank = 350.
+        original = self.band()
+        self.a.ctx_tank = 310.
+        self.assertGreater(self.band()[0][0], original[0][0])
+        self.a.ctx_tank = 350.
+        self.a.hvac_id.max_flow_m3_s[0] = 0.2
+        low, high = self.band()
+        self.assertGreater(low[0], original[0][0])
+        self.assertLess(high[0], original[1][0])
+
+    def test_weak_rooms_are_paced_in_both_directions(self):
+        self.r.gain[:] = 0.001
+        for temp, expected in [(282., 282. + 12. / 23), (309., 309. - 12. / 23)]:
+            self.r.material_forecast = (np.array([temp]), np.array([temp]))
+            low, high = self.band()
+            self.assertAlmostEqual(low[0] if temp < 294 else high[0], expected)
+        self.r.wall_forecast = (np.array([294.]), np.array([np.nan]))
+        guarded = self.band()
+        self.a.dynamic_setback = False
+        np.testing.assert_array_equal(guarded, self.band())
+
+    def test_schedule_and_occupancy_guards(self):
+        bad = observation(2, 4)
+        bad[2:4] = 0
+        for obs in [bad, observation(6, 4), observation(2, 2), observation(2, 4, people=1),
+                    observation(2, 4, now=True), observation(2, 5, soon=True)]:
+            self.a.dynamic_setback = True
+            self.p.get_action(obs)
+            self.r.gain[:] = 0.02
+            dynamic = self.band()
+            self.a.dynamic_setback = False
+            np.testing.assert_array_equal(dynamic, self.band())
+
+    def test_monday_opening_after_weekend(self):
+        self.p.get_action(observation(0, 4, temp=294))
+        self.assertEqual(self.a.hours_until_next_occupancy, 2.)
+        self.r.material_forecast = (np.array([294.]), np.array([294.]))
+        self.r.gain[:] = 0.02
+        self.assertGreater(self.band()[0][0], 294 - 14)
+        self.a.reset()
+        self.assertIsNone(self.a.weekday_recovery_hours)
+
+    def test_occupied_exposure_excludes_unoccupied_and_boundary_values(self):
+        from Co_Kaggle.g8.submissions.compare_v67 import EmergencyAudit
+
+        audit = EmergencyAudit()
+        rooms = {i: SimpleNamespace(average_occupancy=n, zone_air_temperature=t)
+                 for i, (n, t) in enumerate([(0, 277), (1, 291), (1, 292), (2, 298.5), (1, 299)])}
+        audit.record_rooms(SimpleNamespace(zone_reward_infos=rooms), (294, 297))
+        self.assertEqual((audit.occupied, audit.occupied_cold, audit.occupied_hot), (4, 1, 1))
 
 
 class HolidayTest(unittest.TestCase):
@@ -222,6 +324,7 @@ class FloorPlanTest(unittest.TestCase):
         self.assertIsNone(self.actor.wall_exposure)
 
     def test_exposed_room_starts_earlier_with_same_bounds(self):
+        self.actor.dynamic_setback = False  # Isolate the perimeter timing experiment.
         self.p.get_action(observation(0, 3))
         self.actor.response.gain = np.ones(2)
         self.actor.wall_exposure = np.array([0., .05])
