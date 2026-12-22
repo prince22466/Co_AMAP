@@ -86,7 +86,8 @@ class WeekendTest(unittest.TestCase):
         self.assertGreater(late[0][0], early[0][0])
         self.assertLess(late[1][0], early[1][0])
 
-    def test_weekday_actions_match_v53(self):
+    def test_weekday_actions_match_v53_without_prevention(self):
+        self.actor.prevent_emergencies = False
         old = policy(53)
         for obs in [observation(2, 22), observation(3, 4), observation(3, 5, soon=True),
                     observation(3, 6, 291, now=True, soon=True, people=1)]:
@@ -331,3 +332,104 @@ class FloorPlanTest(unittest.TestCase):
         # excluded only for longer forecasts originating at step zero.
         np.testing.assert_array_equal(errors[:, 0], [24, 19, 13, 1])
         np.testing.assert_array_equal(errors[:, 1], errors[:, 0])
+
+
+class EmergencyPreventionTest(unittest.TestCase):
+    def setUp(self):
+        self.p = policy(67)
+        self.actor = self.p.actor
+        self.p.get_action(observation(1, 10, 296, True, True, 1))
+
+    def risk(self, current, idle, active=(True,), service=True, high=297.):
+        return self.actor._emergency_risk(
+            np.asarray(current), np.asarray(idle), np.asarray(active), 294., high, service
+        )
+
+    def test_existing_thresholds_and_mixed_current_violations(self):
+        self.assertEqual(self.risk([292.], [298.8]), (False, False))
+        self.assertEqual(self.risk([298.5], [299.]), (False, True))
+        self.assertEqual(self.risk([298.6], [299.]), (True, True))
+        self.assertEqual(self.risk([298.6], [299.], service=False), (False, False))
+        self.assertTrue(self.risk([292.1, 299.1], [295., 295.], [True, True])[0])
+        self.assertTrue(self.risk([291.9, 299.1], [295., 295.], [True, True])[0])
+        self.assertTrue(self.risk([294.], [294.], high=294.3)[0])
+
+    def test_vacant_room_warning_and_current_limits(self):
+        for extreme in [289., 302.]:
+            self.assertEqual(self.risk([295.], [extreme], [False]), (False, True))
+            self.assertEqual(self.risk([extreme], [295.], [False]), (True, False))
+            self.assertEqual(self.risk([extreme], [extreme], [False], False), (False, False))
+
+    def dispatch(self, current, idle):
+        actor = self.actor
+        unit = self.p.baseline.ahus[0]
+        continuous, discrete = self.p.baseline._make_idle_actions()
+        low, high = np.array([294.04]), np.array([296.96])
+        gain = actor.response.gain
+        before = actor.decisions.get("emergency_tail_safe", 0)
+        air, intercept, _ = actor.dispatch(
+            unit, 303., np.array([current]), (high - idle) / gain,
+            (low - idle) / gain, low, high, continuous, discrete,
+        )
+        self.assertEqual(discrete[unit["run"]], 1)
+        self.assertTrue(np.all(np.isfinite(continuous)))
+        self.assertTrue(np.all(np.abs(continuous) <= 1.))
+        return actor.decisions.get("emergency_tail_safe", 0) - before, (idle + gain * intercept) / (1 + gain * air)
+
+    def test_normal_cooling_clears_forecast_warning(self):
+        self.actor.prevent_emergencies = True
+        calls, forecast = self.dispatch(296., 299.)
+        self.assertEqual(calls, 0)
+        self.assertLess(float(forecast[0]), 297.5)
+        self.actor.prevent_emergencies = False
+        self.assertEqual(self.dispatch(296., 299.)[0], 1)
+
+    def test_infeasible_cooling_and_current_emergencies_still_escalate(self):
+        self.actor.prevent_emergencies = True
+        self.assertEqual(self.dispatch(296., 312.)[0], 1)
+        self.assertEqual(self.dispatch(298.6, 299.)[0], 1)
+        self.assertEqual(self.dispatch(291., 299.)[0], 1)
+
+    def test_audit_counts_contiguous_episodes_by_unit_and_energy_once(self):
+        from Co_Kaggle.g8.submissions.compare_v67 import EmergencyAudit
+
+        audit = EmergencyAudit()
+        result = SimpleNamespace(normalized_productivity_regret=-.01, agent_reward_value=-.02,
+                                 electricity_energy_cost=2., natural_gas_energy_cost=3.)
+        for units in ({1, 2}, {1}, set(), {1}):
+            audit.record(units, result)
+        self.assertEqual((audit.calls, audit.episodes, audit.emergency_steps), (4, 3, 3))
+        self.assertEqual(audit.energy_during, 15.)
+        self.assertAlmostEqual(audit.comfort, .024)
+
+    def test_recovery_lead_applies_once_and_only_after_a_closure(self):
+        p = policy(67)
+        p.get_action(observation(0, 5, 285, False, True, 0))
+        actor = p.actor
+        actor.pre_steps = 10
+        temp = np.array([285.])
+
+        def target(enabled, hours, deep=False):
+            actor.prevent_emergencies = enabled
+            actor.hours_until_next_occupancy = hours
+            actor.deep_weekend_setback = deep
+            result = actor._pre_recovery_targets(270., temp, temp, slice(0, 1), p.baseline)
+            return result[0][0]
+
+        self.assertGreater(target(True, .25), target(False, .25))
+        self.assertEqual(target(True, None), target(False, None))
+        self.assertEqual(target(True, .25, True), target(False, .25, True))
+
+    def test_prevention_default_changes_only_the_warning_in_weekday_sequence(self):
+        reference, current = policy(53), policy(67)
+        self.assertTrue(current.actor.prevent_emergencies)
+        for obs in (observation(2, 22), observation(3, 4), observation(3, 5, soon=True)):
+            expected, actual = reference.get_action(obs), current.get_action(obs)
+            for key in expected:
+                np.testing.assert_array_equal(actual[key], expected[key])
+        warning = observation(3, 6, 291, now=True, soon=True, people=1)
+        reference.get_action(warning)
+        current.get_action(warning)
+        self.assertEqual(reference.actor.decisions.get("emergency_tail_safe"), 1)
+        self.assertEqual(current.actor.decisions.get("forecast_handled_by_mpc"), 1)
+        self.assertNotIn("emergency_tail_safe", current.actor.decisions)
