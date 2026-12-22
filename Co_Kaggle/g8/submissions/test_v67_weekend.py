@@ -92,3 +92,91 @@ class WeekendTest(unittest.TestCase):
             reference, actual = old.get_action(obs), self.p.get_action(obs)
             for key in reference:
                 np.testing.assert_array_equal(reference[key], actual[key])
+
+
+class HolidayTest(unittest.TestCase):
+    def setUp(self):
+        self.p = policy(67)
+        self.actor = self.p.actor
+
+    def empty_morning(self, day, intervals=24):
+        # Use the same one-room fixture with a previously observed building peak.
+        self.p.get_action(observation((day - 1) % 7, 12, 295, True, True, 30))
+        for step in range(intervals + 1):
+            self.p.get_action(observation(day, 6 + step / 12, 295, now=True, soon=True))
+
+    def test_posterior_uses_previous_peak_and_counts_completed_intervals(self):
+        def probability(peak):
+            self.actor.reset()
+            self.actor.peak_people = peak
+            for tick in range(6):
+                self.actor._closure_hours(self.p.baseline, 2, 6 + tick / 12, True, True, 0, 30)
+            return self.actor.holiday_probability
+
+        self.assertAlmostEqual(probability(0), 1 / (1 + 24 * (35 / 36) ** 150))
+        self.assertFalse(self.actor.holiday_mode)
+        self.assertGreater(probability(60), 0.99)
+        self.assertTrue(self.actor.holiday_mode)
+
+    def test_progressive_standby(self):
+        self.p.get_action(observation(1, 12, 295, True, True, 30))
+        self.p.get_action(observation(2, 5, 295, soon=True))
+        bands = []
+        for tick in range(7):
+            self.actor._closure_hours(self.p.baseline, 2, 6 + tick / 12, True, True, 0, 1)
+            low, high = self.actor.targets(self.p.baseline, True, True, 0)
+            if tick >= 4:
+                bands.append((low[0], high[0]))
+        self.assertTrue(all(b[0] < a[0] and b[1] > a[1] for a, b in zip(bands, bands[1:])))
+        self.assertFalse(self.actor.holiday_mode)
+
+    def test_next_opening_and_midnight(self):
+        self.empty_morning(2)
+        self.assertTrue(self.actor.holiday_mode)
+        self.assertFalse(self.actor.ctx_now or self.actor.ctx_soon or self.actor.ctx_weekday)
+        self.assertEqual(self.actor.hours_until_next_occupancy, 22)
+        self.p.get_action(observation(2, 23))
+        self.assertEqual(self.actor.hours_until_next_occupancy, 7)
+        self.p.get_action(observation(3, 4))
+        self.assertEqual(self.actor.hours_until_next_occupancy, 2)
+        self.assertTrue(self.actor.deep_weekend_setback)
+        self.p.get_action(observation(3, 5, soon=True))
+        self.assertTrue(self.actor.ctx_soon)
+        self.assertEqual(self.actor.hours_until_next_occupancy, 1)
+        self.p.get_action(observation(3, 6, 295, now=True, soon=True))
+        self.assertFalse(self.actor.holiday_mode)
+        self.assertAlmostEqual(self.actor.holiday_probability, self.actor.HOLIDAY_PRIOR)
+
+    def test_friday_holiday_carries_to_monday(self):
+        self.empty_morning(4)
+        self.assertEqual(self.actor.hours_until_next_occupancy, 70)
+        self.p.get_action(observation(5, 0))
+        self.assertEqual(self.actor.hours_until_next_occupancy, 54)
+
+    def test_one_arrival_exits_immediately_and_prevents_reentry(self):
+        self.empty_morning(1)
+        self.assertTrue(self.actor.holiday_mode)
+        action = self.p.get_action(observation(1, 8.5, 285, True, True, 1))
+        self.assertTrue(action["discrete_action"].any())
+        self.assertTrue(self.actor.ctx_now)
+        self.assertFalse(self.actor.holiday_mode)
+        self.assertIsNone(self.actor.hours_until_next_occupancy)
+        self.p.get_action(observation(1, 9, 295, True, True))
+        self.assertEqual(self.actor.holiday_probability, 0)
+
+    def test_missing_observations_and_midday_start_are_not_evidence(self):
+        self.p.get_action(observation(1, 12, 295, True, True, 60))
+        for tick in (0, 1, 2, 4, 5, 6, 7, 8, 24, 60):
+            self.p.get_action(observation(2, 6 + tick / 12, 295, True, True))
+            self.assertFalse(self.actor.holiday_mode)
+        self.empty_morning(3)
+        self.p.get_action(observation(3, 8.5, 295, True, True, np.nan))
+        self.assertFalse(self.actor.holiday_mode)
+
+    def test_unscheduled_arrival_and_normal_closing(self):
+        self.p.get_action(observation(5, 12, people=1))
+        self.assertTrue(self.actor.ctx_now)
+        self.p.get_action(observation(5, 13))
+        self.assertFalse(self.actor.ctx_now)
+        self.p.get_action(observation(1, 19, people=1))
+        self.assertFalse(self.actor.ctx_now)
