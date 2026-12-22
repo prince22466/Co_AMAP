@@ -31,6 +31,20 @@ class BoilerPlanningTest(unittest.TestCase):
         q, _ = a._v69_heat(.1, 1 / a.WATER, 300., 305.)
         self.assertAlmostEqual(q, .5)
 
+    def test_interior_tank_temperature_can_reverse_the_gas_comparison(self):
+        actor = self.actor_type.__new__(self.actor_type)
+        air = np.array([[.15961117, .04980310], [.14731356, .02351818]])
+        valves = np.array([[.09475137, .40939593], [.21079969, .26293440]])
+        supply = np.array([[295.], [295.]])
+        for tank in (310., 315.):
+            _, bill = actor._v69_heat(air, valves, supply, tank)
+            self.assertLess(bill[1].sum(), bill[0].sum())
+        _, bill = actor._v69_heat(air, valves, supply, 311.5)
+        self.assertGreater(bill[1].sum() - bill[0].sum(), .05)
+        extra = actor._v69_peak_extra_gas(air, valves, supply, 310., 315., 0)
+        self.assertEqual(extra[0], 0.)
+        self.assertGreater(extra[1], .05)
+
     def test_joint_pump_depends_on_actual_concurrent_peak(self):
         power = self.actor_type._v69_pump_kw
         # A local 0.8→0.6 change cannot drop pressure below the peer's 0.9.

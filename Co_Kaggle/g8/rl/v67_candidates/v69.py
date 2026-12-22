@@ -38,6 +38,23 @@ class AdaptiveBuildingActor(AdaptiveBuildingActor):
         billed = heat + valve * self.WATER * (350.0 - tank)
         return heat, billed
 
+    def _v69_peak_extra_gas(self, air, valve, supply, tank_now, tank_next, old):
+        """Max trial-minus-incumbent gas proxy over the whole modeled tank bracket."""
+        # The gas proxy is piecewise linear in this supported heating range.
+        # Its difference can peak between endpoints when either coil saturates.
+        capacity = self.WATER * valve
+        limit = air * np.maximum(0., self.DISCHARGE - supply)
+        knees = supply + np.divide(limit, capacity, out=np.zeros_like(limit),
+                                   where=capacity > 0)
+        reference_knees = np.broadcast_to(knees[old], knees.shape)
+        bounds = np.broadcast_to(np.array([tank_now, tank_next]), (len(air), 2))
+        points = np.clip(np.concatenate((bounds, knees, reference_knees), axis=1),
+                         tank_now, tank_next)[..., None]
+        _, candidate = self._v69_heat(air[:, None, :], valve[:, None, :],
+                                      supply[:, None, :], points)
+        _, reference = self._v69_heat(air[old], valve[old], supply[old], points)
+        return (candidate.sum(axis=-1) - reference.sum(axis=-1)).max(axis=1)
+
     def _v69_joint_first_step(self, joint_air, joint_intercept, joint_valves, continuous):
         if not self._v69_plans:
             return
@@ -75,6 +92,17 @@ class AdaptiveBuildingActor(AdaptiveBuildingActor):
                 supply = np.minimum(sat, mixed)[:, None]
                 electric = pump + fan + air.sum(axis=1) * np.maximum(0., mixed - supply[:, 0]) / self.COOL_COP
                 valid &= electric <= electric[old] + EPS
+                if np.count_nonzero(valid) < 2:
+                    break
+                candidates = np.flatnonzero(valid)
+                incumbent = int(np.searchsorted(candidates, old))
+                if incumbent >= len(candidates) or candidates[incumbent] != old:
+                    valid[:] = False
+                    break
+                valid[candidates] &= self._v69_peak_extra_gas(
+                    air[candidates], valve[candidates], supply[candidates],
+                    tank_now, tank_next, incumbent,
+                ) <= EPS
                 for tank in (tank_now, tank_next):
                     heat, bill = self._v69_heat(air, valve, supply, tank)
                     gas = bill.sum(axis=1)

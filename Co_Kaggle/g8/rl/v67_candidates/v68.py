@@ -11,26 +11,41 @@ class AdaptiveBuildingActor(AdaptiveBuildingActor):
         self._v68_samples = []
         self._v68_previous_strong = None
         self._v68_command_fifo = [None, None]
+        self._v68_last_tick = None
         self.v68_target_raises = 0
 
     def apply(self, baseline, obs, nominal):
+        hod, dow = self._decode_time(baseline, obs)
+        tick = (288 * dow + round(12 * hod) % 288
+                if dow is not None and math.isfinite(hod) else None)
+        if (tick is None or self._v68_last_tick is None
+                or (tick - self._v68_last_tick) % (7 * 288) != 1):
+            # A gap invalidates call-indexed command alignment and sample age.
+            self._v68_samples.clear()
+            self._v68_previous_strong = None
+            self._v68_command_fifo = [None, None]
         result = super().apply(baseline, obs, nominal)
         r = self.response
         if r is None or self.baseline is not baseline:
             return result
 
+        self._v68_last_tick = tick
         # The temperature difference observed at t reflects command t-2.
         # A warming sample needs consecutive strong net-valve commands and a
         # measured response. Nominal valve power alone is NOT delivered heat.
-        supported = (not self.prev_now and self.ctx_people == 0
+        supported = (tick is not None and not self.prev_now and self.ctx_people == 0
                      and self.ctx_outdoor is not None and 310 <= self.ctx_tank <= 350)
         lagged = self._v68_command_fifo.pop(0)
         if supported and lagged is not None:
-            mask = lagged & np.isfinite(r.last_delta) & (np.abs(r.last_delta) <= 1.5)
+            strong, weather, tank, temperature = lagged
+            stable_weather = np.zeros_like(strong)
+            for i, unit in enumerate(baseline.ahus):
+                stable_weather[self.slices[id(unit)]] = abs(self.ctx_outdoor[i] - weather[i]) <= 4.
+            mask = (strong & stable_weather & (abs(self.ctx_tank - tank) <= 6.)
+                    & np.isfinite(r.last_delta) & (np.abs(r.last_delta) <= 1.5))
             if np.any(mask):
                 self._v68_samples.append((
-                    r.steps, np.asarray(self.ctx_outdoor, dtype=float), float(self.ctx_tank),
-                    r.last.copy(), np.where(mask, r.last_delta, np.nan),
+                    r.steps, weather, tank, temperature, np.where(mask, r.last_delta, np.nan),
                 ))
                 # At most 96 qualifying transitions, additionally age-limited in use.
                 if len(self._v68_samples) > 96:
@@ -38,9 +53,13 @@ class AdaptiveBuildingActor(AdaptiveBuildingActor):
         valves = self.previous_valves if supported else None
         strong = None if valves is None else np.asarray(valves) >= 0.6
         previous = self._v68_previous_strong
-        self._v68_command_fifo.append(
-            strong & previous if strong is not None and previous is not None else None
-        )
+        if strong is not None and previous is not None:
+            self._v68_command_fifo.append((
+                strong & previous, np.asarray(self.ctx_outdoor, dtype=float).copy(),
+                float(self.ctx_tank), r.last.copy(),
+            ))
+        else:
+            self._v68_command_fifo.append(None)
         self._v68_previous_strong = strong
         return result
 

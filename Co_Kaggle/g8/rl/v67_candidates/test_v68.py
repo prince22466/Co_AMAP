@@ -109,9 +109,31 @@ class ObservedRecoveryTest(unittest.TestCase):
         with patch.object(self.v67_actor, "apply", return_value={"example": 1}):
             for t, effective in enumerate([.7, .7, .1, .1]):
                 actor.previous_valves = np.array([effective])
-                actor.apply(base, None, None)
+                actor.apply(base, observation(2, 2.5+t/12, 282), None)
                 self.assertEqual(len(actor._v68_samples), int(t==3))
         self.assertEqual(actor._v68_samples[0][-1][0], .15)
         actor.reset()
         self.assertEqual(actor._v68_samples, [])
         self.assertEqual(actor._v68_command_fifo, [None, None])
+
+    def test_clock_gap_does_not_credit_stale_lagged_command(self):
+        actor, base = self.a, self.p.baseline
+        actor.response.last_delta = np.array([.15])
+        actor.prev_now, actor.ctx_people = False, 0
+        with patch.object(self.v67_actor, "apply", return_value={"example": 1}):
+            for minute in (30, 35, 40, 55):
+                actor.previous_valves = np.array([.7])
+                actor.apply(base, observation(2, 2 + minute/60, 282), None)
+        self.assertEqual(actor._v68_samples, [])
+        self.assertEqual(actor._v68_command_fifo, [None, None])
+
+    def test_tank_change_does_not_relabel_old_warming_as_hot_tank_evidence(self):
+        actor, base = self.a, self.p.baseline
+        actor.response.last_delta = np.array([.15])
+        actor.prev_now, actor.ctx_people = False, 0
+        with patch.object(self.v67_actor, "apply", return_value={"example": 1}):
+            for i, tank in enumerate((320., 320., 320., 330.)):
+                actor.previous_valves = np.array([.7])
+                actor.ctx_tank = tank
+                actor.apply(base, observation(2, 2.5+i/12, 282), None)
+        self.assertEqual(actor._v68_samples, [])

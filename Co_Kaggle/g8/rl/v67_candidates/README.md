@@ -9,7 +9,10 @@ V53, or the Kaggle inference gateway. Neither has been submitted to Kaggle.
 - **Room recovery (`v68.py`).** Bring one demonstrably slow cold room per AHU
   forward into the three-to-four-hour window. Require at least three recent,
   comparable room temperature transitions following sustained strong heat
-  requests, with the V67 observation lag accounted for. Raise only the lower
+  requests, with the V67 observation lag accounted for. Retain the originating
+  command's weather, tank and room context; discard lag history across a clock
+  gap and reject evidence taken while weather or tank conditions changed sharply.
+  Raise only the lower
   target and cap the increment at the observed warming and 0.25 °C per step.
   Preserve V67 when the evidence is missing, outside that window, and during
   normal final recovery. Observed warming is a proxy for response under similar
@@ -34,8 +37,10 @@ still drives thermal-model learning; the inferred schedule only affects control.
 V69 leaves V68's room/holiday policy out. Use the other air handlers' current
 planned water requests to assess the shared pump, and a supported measured
 tank state to assess delivered reheat. The changed decision is a guarded
-first-action rerank, not a joint multistep plant model. The inherited MPC
-continues to propose and forecast alternatives. Keep V67 on unsupported plant
+first-action rerank, not a joint multistep plant model. The gas veto checks the
+observed and estimated tank endpoints and all coil-saturation breakpoints in
+between. The room-deviation and electricity checks remain first-step model
+guards. The inherited MPC continues to propose and forecast alternatives. Keep V67 on unsupported plant
 states or when no eligible improvement is found.
 
 ## Reproduce
@@ -58,7 +63,7 @@ results. A decline in emergency calls alone is not a comfort improvement.
 
 ## Results
 
-All 58 tests passed (38 incumbent and 20 candidate/export tests). Synthetic
+All 61 tests passed (38 incumbent and 23 candidate/export tests). Synthetic
 end-to-end observation traces reached early room recovery, delayed-arrival
 standby and the joint-boiler rerank and changed actual command arrays. They
 are exercised branches, not measured savings.
