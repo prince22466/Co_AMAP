@@ -4,6 +4,8 @@ From the repo root, run python -m Co_Kaggle.g8.submissions.compare_v67
 with optional case names, e.g. fairbanks_oct phoenix_jul. For inferred holidays use
 --holidays --baseline-notebook /path/to/earlier-v67.ipynb.
 Use --floor-plan to compare V67 with and without early perimeter heating.
+Use --geometry to compare V67 control with and without wall exchange.
+Use --forecasts to compare forecasts on identical default V67 trajectories.
 Use --layouts for a Sunday start under the same Fairbanks weather in four buildings.
 """
 
@@ -51,7 +53,53 @@ LAYOUTS = {
 }
 
 
-def rollout(version, scenario, start, hours, notebook=None, *, report_exposure=False, floor_plan=False):
+HORIZONS = (1, 3, 6, 12)
+
+
+def record_forecast(response):
+    """Project both models before seeing any later observations or commands."""
+    if response is None or response.wall_forecast is None:
+        raise ValueError("Forecast comparison requires a valid floor plan and zone map")
+    active = np.logical_or(*response.observed)
+    predictions = []
+    for model, (x, free) in enumerate((response.material_forecast, response.wall_forecast)):
+        path = [x]
+        # The pending command is in x. Subsequent steps assume zero HVAC
+        # power and hold outdoor temperature at the last available reading.
+        for step in range(2, max(HORIZONS) + 1):
+            if model and step > 2:
+                free = free + response.walls.drift(x, response.last_outdoor)
+            x, free = free, free + response.memory * (free - x)
+            if step in HORIZONS:
+                path.append(x)
+        predictions.append(path)
+    return response.last.copy(), active, np.array(predictions)
+
+
+def forecast_errors(records):
+    """Return counts and summed absolute errors for each horizon in kelvin."""
+    actual, active, predictions = map(np.array, zip(*records))
+    result = np.zeros((len(HORIZONS), 3))
+    for i, horizon in enumerate(HORIZONS):
+        # Only score longer forecasts where the room actually coasted.
+        # This mask is applied after prediction, never as a policy input.
+        valid = np.ones_like(active[:-horizon])
+        for offset in range(1, horizon):
+            valid &= ~active[offset:offset + len(valid)]
+        err = np.abs(predictions[:-horizon, :, i] - actual[horizon:, None, :])
+        result[i] = [valid.sum(), err[:, 0][valid].sum(), err[:, 1][valid].sum()]
+    return result
+
+
+def report_errors(label, errors):
+    for horizon, (count, base, walls) in zip(HORIZONS, errors):
+        if count:
+            print(f"{label}  {horizon * 5}min  n={int(count)}  MAE(K)  "
+                  f"V67={base/count:.6f}  V67+walls={walls/count:.6f}", flush=True)
+
+
+def rollout(version, scenario, start, hours, notebook=None, *, report_exposure=False,
+            floor_plan=False, geometry=False, forecasts=None):
     root = default_data_root()
     directory = root / "smart_buildings" / "training_scenarios" / scenario
     notebook = notebook or Path(__file__).with_name(f"submission-nb - Version {version}.ipynb")
@@ -76,6 +124,8 @@ def rollout(version, scenario, start, hours, notebook=None, *, report_exposure=F
         spec = env.action_spec()
         meta = create_building_meta_data(env, directory)
         policy = factory(meta, spec)
+        if geometry:
+            policy.actor.geometry_control = True
         if floor_plan:
             policy.actor.floor_plan_recovery = True
         obs, _ = env.reset()
@@ -93,6 +143,8 @@ def rollout(version, scenario, start, hours, notebook=None, *, report_exposure=F
                     print(f"{scenario}  exposure vs 4h temperature drop r={np.corrcoef(exposure, drop)[0, 1]:.3f}")
             people.append(obs[occupancy])
             action = validate_action(policy.get_action(obs), spec)
+            if forecasts is not None:
+                forecasts.append(record_forecast(policy.actor.response))
             obs, reward, terminated, truncated, _ = env.step(action)
             if terminated or truncated or not np.isfinite(reward):
                 raise RuntimeError(f"Unexpected simulation result for {scenario}")
@@ -108,6 +160,8 @@ def main():
     reference_group = parser.add_mutually_exclusive_group()
     reference_group.add_argument("--floor-plan", action="store_true",
                                  help="Compare default V67 with its floor-plan experiment")
+    reference_group.add_argument("--geometry", action="store_true", help="Enable wall exchange in MPC")
+    reference_group.add_argument("--forecasts", action="store_true", help="Measure forecast errors only")
     reference_group.add_argument("--baseline-notebook", type=Path, help="Local copy of the earlier V67")
     parser.add_argument("cases", nargs="*", help=", ".join([*WEEKENDS, *HOLIDAYS, *LAYOUTS]))
     args = parser.parse_args()
@@ -115,13 +169,25 @@ def main():
     cases = args.cases or list(scenarios)
     if set(cases) - scenarios.keys():
         parser.error(f"Choose from {', '.join(scenarios)}")
-    reference = 67 if args.baseline_notebook or args.floor_plan else 53
+    reference = 67 if args.baseline_notebook or args.floor_plan or args.geometry else 53
     trial_name = "V67+floor" if args.floor_plan else "V67"
+    if args.geometry:
+        trial_name = "V67+walls"
+    if args.forecasts:
+        total_errors = np.zeros((len(HORIZONS), 3))
+        for case in cases:
+            records = []
+            rollout(67, *scenarios[case], forecasts=records)
+            errors = forecast_errors(records)
+            report_errors(case, errors)
+            total_errors += errors
+        report_errors("All", total_errors)
+        return
     totals = np.zeros(2)
     for case in cases:
         base, people = rollout(reference, *scenarios[case], notebook=args.baseline_notebook)
         trial, trial_people = rollout(
-            67, *scenarios[case], report_exposure=args.layouts, floor_plan=args.floor_plan,
+            67, *scenarios[case], report_exposure=args.layouts, floor_plan=args.floor_plan, geometry=args.geometry,
         )
         np.testing.assert_array_equal(people, trial_people)
         totals += [base.sum(), trial.sum()]

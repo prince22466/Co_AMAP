@@ -258,3 +258,76 @@ class FloorPlanTest(unittest.TestCase):
                 np.testing.assert_array_equal(expected[key], actual[key])
         self.assertIsNone(reference.actor.wall_exposure)
         np.testing.assert_allclose(self.actor.wall_exposure, [12 / 9])
+
+    def test_shared_wall_lengths_use_receiver_area_and_skip_doors(self):
+        # Left room has two floor cells, right has one. Their one contact
+        # must be normalized after reordering the two rooms into AHU order.
+        grid = self.meta["zone_map"]
+        grid[2, 6] = self.plan[2, 6] = 1
+        for transpose in (False, True):
+            self.meta.update(zone_map=grid.T if transpose else grid,
+                             floor_plan=self.plan.T if transpose else self.plan)
+            self.actor._room_areas(self.base, self.zones)
+            np.testing.assert_array_equal(self.actor.shared_walls, [[0, 1], [.5, 0]])
+        self.plan[2, 4] = 0
+        self.actor._room_areas(self.base, self.zones)
+        np.testing.assert_array_equal(self.actor.shared_walls, np.zeros((2, 2)))
+
+    def test_heat_flows_toward_colder_rooms_and_across_ahus(self):
+        wall_model = self.actor.apply.__globals__["WallExchange"]
+        walls = wall_model(np.array([.5, 0., 0.]),
+                           np.array([[0, .1, 0], [.2, 0, .1], [0, .1, 0]]))
+        t = np.array([290., 300., 295.])
+        outside = np.full(3, 280.)
+        ext, adj = walls.features(t, outside)
+        np.testing.assert_allclose(ext, [-5., 0., 0.])
+        np.testing.assert_allclose(adj, [1., -2.5, .5])
+        group = slice(1, 3)
+        candidates = np.array([[300., 295.], [292., 299.]])
+        actual = walls.drift(candidates, 280., group, t)
+        expected = [walls.drift(np.r_[290., row], outside)[group] for row in candidates]
+        np.testing.assert_allclose(actual, expected)
+        np.testing.assert_allclose(walls.drift(outside, outside), 0, atol=1e-12)
+
+    def test_wall_learning_uses_only_previous_predictions_and_respects_skip(self):
+        wall_model = self.actor.apply.__globals__["WallExchange"]
+        walls = wall_model(np.array([.1]), np.zeros((1, 1)))
+        t = np.array([290.])
+        outside = np.array([270.])
+        scale = np.ones(1)
+        first = walls.predict(t, t, outside, scale, False)
+        self.assertLess(first[0], t[0])
+        np.testing.assert_array_equal(walls.regret, 0)
+        walls.predict(t, t, outside, scale, True)
+        np.testing.assert_array_equal(walls.regret, 0)
+        np.testing.assert_array_equal(walls.rates, .04)
+        walls.predict(t, t, outside, scale, False)
+        self.assertLess(walls.rates[0, 0], .04)
+        self.assertGreater(walls.weights[0, 0], walls.weights[1, 0])
+        np.testing.assert_allclose(walls.weights.sum(axis=0), 1.)
+
+    def test_control_selection_and_missing_plan(self):
+        grid = np.ones((5, 5), dtype=np.int32)
+        grid[1:4, 1:4] = 0
+        for control, available in ((False, True), (True, True), (True, False)):
+            p = policy(67)
+            p.actor.geometry_control = control
+            p.baseline.building_meta_data.update(zone_map=grid, floor_plan=grid if available else None)
+            p.get_action(observation(0, 3, 295))
+            response = p.actor.response
+            self.assertEqual(response.wall_forecast is not None, available)
+            if available:
+                self.assertLess(response.wall_forecast[0][0], response.material_forecast[0][0])
+            selected = response.wall_forecast if control and available else response.material_forecast
+            np.testing.assert_array_equal(response.prev_current, selected[0])
+
+    def test_horizon_excludes_only_rooms_with_intervening_commands(self):
+        from Co_Kaggle.g8.submissions.compare_v67 import forecast_errors
+
+        records = [(np.zeros(2), np.zeros(2, dtype=bool), np.ones((2, 4, 2))) for _ in range(13)]
+        records[1][1][0] = True
+        errors = forecast_errors(records)
+        # At 5 minutes the pending command is already modeled. Room 0 is
+        # excluded only for longer forecasts originating at step zero.
+        np.testing.assert_array_equal(errors[:, 0], [24, 19, 13, 1])
+        np.testing.assert_array_equal(errors[:, 1], errors[:, 0])
