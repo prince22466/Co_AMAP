@@ -71,4 +71,4 @@ current score is  based on 33% of the test data. The final results will be based
 | submission-nb - Version 64 | Not submitted | [Notebook](submission-nb%20-%20Version%2064.ipynb); V53 plus room-specific setback limits for the highest-risk rooms before weekday recovery. |
 | submission-nb - Version 65 | Not submitted | [Notebook](submission-nb%20-%20Version%2065.ipynb); V53 plus measured-tank MPC rollouts with coil limits and a shared boiler cost estimate. |
 | submission-nb - Version 66 | Not submitted | [Notebook](submission-nb%20-%20Version%2066.ipynb); V53 plus MPC comfort weights aligned to the first scored opening action. |
-| submission-nb - Version 67 | Not submitted | [Notebook](submission-nb%20-%20Version%2067.ipynb) · V53 with probabilistic holiday detection, shared weekend and holiday setback, and recovery timed to the next scheduled opening. |
+| submission-nb - Version 67 | Not submitted | [Notebook](submission-nb%20-%20Version%2067.ipynb) · V53 with probabilistic holiday detection, shared weekend and holiday setback, and recovery timed to the next scheduled opening. Includes an opt-in floor-plan recovery experiment. |

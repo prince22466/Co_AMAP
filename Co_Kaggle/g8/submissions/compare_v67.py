@@ -3,6 +3,8 @@
 From the repo root, run python -m Co_Kaggle.g8.submissions.compare_v67
 with optional case names, e.g. fairbanks_oct phoenix_jul. For inferred holidays use
 --holidays --baseline-notebook /path/to/earlier-v67.ipynb.
+Use --floor-plan to compare V67 with and without early perimeter heating.
+Use --layouts for a Sunday start under the same Fairbanks weather in four buildings.
 """
 
 import argparse
@@ -43,7 +45,13 @@ HOLIDAYS = {
 }
 
 
-def rollout(version, scenario, start, hours, notebook=None):
+LAYOUTS = {
+    f"layout_{i}": (f"building_train_{i}/fairbanks_{i}", "2023-02-05 06:00", 38)
+    for i in (2, 4, 5, 7)
+}
+
+
+def rollout(version, scenario, start, hours, notebook=None, *, report_exposure=False, floor_plan=False):
     root = default_data_root()
     directory = root / "smart_buildings" / "training_scenarios" / scenario
     notebook = notebook or Path(__file__).with_name(f"submission-nb - Version {version}.ipynb")
@@ -68,10 +76,21 @@ def rollout(version, scenario, start, hours, notebook=None):
         spec = env.action_spec()
         meta = create_building_meta_data(env, directory)
         policy = factory(meta, spec)
+        if floor_plan:
+            policy.actor.floor_plan_recovery = True
         obs, _ = env.reset()
         losses, people = [], []
         occupancy = meta["observation_field_names"].index("num_occupants")
-        for _ in range(hours * 12):
+        if report_exposure:
+            # Match the controller's AHU order, which can differ from VAV numbering.
+            indices = [zone["temperature"] for unit in policy.baseline.ahus for zone in unit["zones"]]
+            initial = obs[indices].copy()
+        for step in range(hours * 12):
+            if report_exposure and step == 48:
+                exposure = policy.actor.wall_exposure
+                drop = initial - obs[indices]
+                if exposure is not None and np.ptp(exposure) > 0 and np.ptp(drop) > 0:
+                    print(f"{scenario}  exposure vs 4h temperature drop r={np.corrcoef(exposure, drop)[0, 1]:.3f}")
             people.append(obs[occupancy])
             action = validate_action(policy.get_action(obs), spec)
             obs, reward, terminated, truncated, _ = env.step(action)
@@ -83,22 +102,30 @@ def rollout(version, scenario, start, hours, notebook=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--holidays", action="store_true", help="Run the holiday scenarios")
-    parser.add_argument("--baseline-notebook", type=Path, help="Local copy of the earlier V67")
-    parser.add_argument("cases", nargs="*", help=", ".join([*WEEKENDS, *HOLIDAYS]))
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--layouts", action="store_true", help="Compare layouts in Fairbanks")
+    group.add_argument("--holidays", action="store_true", help="Run the holiday scenarios")
+    reference_group = parser.add_mutually_exclusive_group()
+    reference_group.add_argument("--floor-plan", action="store_true",
+                                 help="Compare default V67 with its floor-plan experiment")
+    reference_group.add_argument("--baseline-notebook", type=Path, help="Local copy of the earlier V67")
+    parser.add_argument("cases", nargs="*", help=", ".join([*WEEKENDS, *HOLIDAYS, *LAYOUTS]))
     args = parser.parse_args()
-    scenarios = HOLIDAYS if args.holidays else WEEKENDS
+    scenarios = LAYOUTS if args.layouts else HOLIDAYS if args.holidays else WEEKENDS
     cases = args.cases or list(scenarios)
     if set(cases) - scenarios.keys():
         parser.error(f"Choose from {', '.join(scenarios)}")
-    reference = 67 if args.baseline_notebook else 53
+    reference = 67 if args.baseline_notebook or args.floor_plan else 53
+    trial_name = "V67+floor" if args.floor_plan else "V67"
     totals = np.zeros(2)
     for case in cases:
         base, people = rollout(reference, *scenarios[case], notebook=args.baseline_notebook)
-        trial, trial_people = rollout(67, *scenarios[case])
+        trial, trial_people = rollout(
+            67, *scenarios[case], report_exposure=args.layouts, floor_plan=args.floor_plan,
+        )
         np.testing.assert_array_equal(people, trial_people)
         totals += [base.sum(), trial.sum()]
-        print(f"{case}  steps={len(base)}  baseline={base.mean():.8f}  V67={trial.mean():.8f}", flush=True)
+        print(f"{case}  steps={len(base)}  baseline={base.mean():.8f}  {trial_name}={trial.mean():.8f}", flush=True)
     if totals[0] > 0:
         print(f"Change in loss across all tested steps {totals[1] / totals[0] - 1:+.3%}")
 

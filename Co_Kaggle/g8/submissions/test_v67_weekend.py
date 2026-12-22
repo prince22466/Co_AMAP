@@ -1,6 +1,7 @@
 """Run from the repository root with python -m unittest Co_Kaggle.g8.submissions.test_v67_weekend."""
 
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
 import numpy as np
@@ -180,3 +181,80 @@ class HolidayTest(unittest.TestCase):
         self.assertFalse(self.actor.ctx_now)
         self.p.get_action(observation(1, 19, people=1))
         self.assertFalse(self.actor.ctx_now)
+
+
+class FloorPlanTest(unittest.TestCase):
+    def setUp(self):
+        self.p = policy(67)
+        self.actor = self.p.actor
+        # Two equal rooms, one exterior face on the left. The right edge
+        # has an opening in the floor plan, closed only in the zone map.
+        grid = np.ones((5, 9), dtype=int)
+        grid[2, [0, 8]] = 2
+        grid[2, [2, 3, 5, 6]] = 0
+        self.plan = grid.copy()
+        self.plan[2, 7] = 0
+        self.meta = {"zone_map": grid, "floor_plan": self.plan}
+        self.base = SimpleNamespace(
+            building_meta_data=self.meta,
+            fields={f"VAV_{i}_zone_air_temperature_sensor": i for i in (1, 2)},
+        )
+        self.zones = [{"temperature": 2}, {"temperature": 1}]
+
+    def test_exterior_faces_in_ahu_order(self):
+        np.testing.assert_array_equal(self.actor._room_areas(self.base, self.zones), [2, 2])
+        np.testing.assert_array_equal(self.actor.wall_exposure, [0, 0.5])
+        self.plan[2, 7] = 1
+        self.actor._room_areas(self.base, self.zones)
+        np.testing.assert_array_equal(self.actor.wall_exposure, [0.5, 0.5])
+
+    def test_missing_or_inconsistent_plan_preserves_areas(self):
+        self.actor._room_areas(self.base, self.zones)
+        for plan in [None, [[1], [1, 2]], self.plan.T, self.plan + 1, np.zeros_like(self.plan),
+                     np.where(self.plan == 0, 1, self.plan)]:
+            self.meta["floor_plan"] = plan
+            np.testing.assert_array_equal(self.actor._room_areas(self.base, self.zones), [2, 2])
+            self.assertIsNone(self.actor.wall_exposure)
+
+    def test_ambiguous_vav_mapping_disables_geometry(self):
+        self.assertIsNone(self.actor._room_areas(self.base, self.zones[:1] * 2))
+        self.assertIsNone(self.actor.wall_exposure)
+
+    def test_exposed_room_starts_earlier_with_same_bounds(self):
+        self.p.get_action(observation(0, 3))
+        self.actor.response.gain = np.ones(2)
+        self.actor.wall_exposure = np.array([0., .05])
+
+        def bands(hours):
+            self.actor.hours_until_next_occupancy = hours
+            return self.actor._night_setback_band(self.p.baseline, 294, 297)
+
+        original = {h: bands(h) for h in (None, 5, 4, 3, 2, 1)}
+        self.assertFalse(self.actor.floor_plan_recovery)
+        self.actor.floor_plan_recovery = True
+        for h, (cold, hot) in original.items():
+            low, high = bands(h)
+            np.testing.assert_array_equal(high, hot)
+            self.assertEqual(low[0], cold[0])
+            if h in (2, 3):
+                self.assertAlmostEqual(low[1], 294 - 14 - 4 * (h - 1) / 3)
+                self.assertGreater(low[1], cold[1])
+            else:
+                np.testing.assert_array_equal(low, cold)
+        self.actor.wall_exposure = None
+        np.testing.assert_array_equal(bands(3), original[3])
+
+    def test_default_actions_with_and_without_a_plan(self):
+        reference = policy(67)
+        grid = np.ones((5, 5), dtype=np.int32)
+        grid[1:4, 1:4] = 0
+        for controller in (reference, self.p):
+            controller.baseline.building_meta_data["zone_map"] = grid
+        self.p.baseline.building_meta_data["floor_plan"] = grid.copy()
+        for hour in (2, 3, 4, 5):
+            obs = observation(0, hour, soon=hour == 5)
+            expected, actual = reference.get_action(obs), self.p.get_action(obs)
+            for key in expected:
+                np.testing.assert_array_equal(expected[key], actual[key])
+        self.assertIsNone(reference.actor.wall_exposure)
+        np.testing.assert_allclose(self.actor.wall_exposure, [12 / 9])
