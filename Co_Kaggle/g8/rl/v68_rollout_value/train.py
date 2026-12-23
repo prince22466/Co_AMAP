@@ -40,7 +40,9 @@ def evaluate(model, rows, decision_horizon=48):
                "actually_joint": int((proposal & good).sum()),
                "actually_material_joint": int((proposal & material).sum()),
                "material_joint_layouts": sorted({r["layout"] for r, won in zip(rows, proposal & material) if won}),
+               "available_joint": int(good.sum()),
                "available_material_joint": int(material.sum()),
+               "best_available_joint_saving": float(-true[good].sum(axis=1).min()) if good.any() else None,
                "mean_single_intervention_change": case_mean(policy_delta).tolist(),
                "by_case": {
                    c: {"n": int(g.sum()), "proposed": int(proposal[g].sum()),

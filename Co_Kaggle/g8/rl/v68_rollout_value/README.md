@@ -60,7 +60,11 @@ just predicting a different label for identical output.
    [data dictionary, sampling rule and provenance](data/README.md). Only seven
    pre-action sensor/command features and one incumbent-family flag enter
    the model. No scenario ID, future weather, true room headcounts or future
-   meter readings are inputs.
+   meter readings are inputs. The fitted mapping is shared across layouts,
+   not a separate model per building or city. Context enters through the
+   current outdoor temperature, room margin, estimated drift and candidate
+   thermal/airflow demands; these features are only a limited building
+   fingerprint, not a fully identified building model.
 2. Fit **separate** three-output ridge regressions to cumulative 10-tick
    (50-minute) and 48-tick (four-hour) advantages. These heads use different
    normalizers and cannot be summed. Fit an additional `opening` head only on
@@ -72,7 +76,10 @@ just predicting a different label for identical output.
    audit only. The optional CLI argument `--known-layout-case ID` permits a
    separately identified, unchanged-layout/new-weather evaluation; layout
    overlap is an error unless explicitly declared. Train/holdout weather-strip IDs
-   must be disjoint even for known-layout cases.
+   must be disjoint even for known-layout cases. Within a city, the weather
+   exposure from reset through the latest labeled step cannot overlap across
+   splits. Date-only archived resets are conservatively bounded by an entire
+   day.
 3. Per-feature means and scales are estimated on training rows only. Each
    scenario-day has equal total training weight. Minimize weighted squared
    component error plus `10 * ||coefficients||²`; the intercept is unpenalized.
@@ -94,8 +101,8 @@ decision-horizon MAE must beat the zero-advantage baseline on all three
 components. A proposed switch must lower **both** weighted energy cost and
 carbon, not increase weighted discomfort (1e-12 numeric tolerance), and save
 at least 0.1% of the incumbent horizon's combined loss. Require observed
-material joint switches on at least two genuinely unseen layouts (absent from training), with no violating
-proposals. No switches is **abstention, not success**. Report all candidates,
+material joint switches on at least two genuinely unseen layouts (absent
+from training), with no violating proposals. No switches is **abstention, not success**. Report all candidates,
 support, proposed switches and actual joint wins per case. This gate alone
 never authorizes deployment.
 
@@ -109,8 +116,8 @@ local support; 0 proposed switches. Even perfect hindsight had **0/32**
 material joint wins on these sampled rivals. The small energy/carbon error
 improvements do not offset the larger discomfort error. These are normalized
 per-intervention quantities, **not** full-episode losses. Do not add overlapping
-counterfactual outcomes. Archive coverage is new layouts / unseen weather strips in
-**familiar cities only**. Known-layout and entirely new-city outcomes are
+counterfactual outcomes. Archive coverage is new layouts / unseen weather
+strips in **familiar cities only**. Known-layout and entirely new-city outcomes are
 reported separately or marked not evaluated.
 
 **Gate B — rule out rebound and transfer failure.** Freeze all model and
@@ -143,3 +150,5 @@ or guaranteed generalization claim.
 reopening before spending more compute tuning a model. Then collect broader
 prospective paired labels. Do not relax the safety or comfort gates to make
 the present model look successful.
+
+See [the proposed expanded campaign](CAMPAIGN.md) for a 30-scenario known/unseen layout and weather design, richer causal features, and a staged promotion protocol. It has not been run.

@@ -14,9 +14,11 @@ import os
 from pathlib import Path
 import random
 import re
+import signal
 import struct
 import sys
 import tempfile
+import time
 import traceback
 
 import numpy as np
@@ -78,6 +80,7 @@ def rowsum(rows):
 
 
 def label(base, changed, n):
+    check(0 < n <= min(len(base), len(changed)), "truncated paired horizon")
     b = rowsum(base[:n])
     a = rowsum(changed[:n])
     denom = sum(b[:3])
@@ -92,11 +95,21 @@ def verified_opening(base):
     """First occupied tick on a later simulation date after 1h of measured vacancy."""
     day0 = base[0]["date"]
     for i, row in enumerate(base):
-        if i >= 12 and row["date"] > day0 and row["occupied"] and not any(
-                p["occupied"] for p in base[i-12:i]):
-            # Require one full hour including the opening; reject a too-short window.
-            return i if len(base) >= i + 12 else None
+        if row["date"] > day0 and row["occupied"]:
+            # Do not silently substitute a lunchtime return if the first
+            # later-day occupied observation lacked the overnight vacancy.
+            vacancy = i >= 12 and not any(p["occupied"] for p in base[i-12:i])
+            return i if vacancy and len(base) >= i + 12 else None
     return None
+
+
+def safety_window(trace):
+    """Diagnostics from logged simulator truth; never candidate features or pseudo-labels."""
+    return dict(n=len(trace), occupied_room_steps=sum(v["occupied"] for v in trace),
+                cold_room_steps=sum(v["parts"]["cold"] for v in trace),
+                hot_room_steps=sum(v["parts"]["hot"] for v in trace),
+                worst_cold_K=max(v["extreme_K"][0] for v in trace),
+                worst_hot_K=max(v["extreme_K"][1] for v in trace))
 
 
 def make_policies(nb, work, load_controller):
@@ -124,6 +137,28 @@ def make_config(path, start, seed):
     check(n == 1 and "randomized_occupancy/RandomizedArrivalDepartureOccupancy:" in content,
           "unsupported RNG configuration")
     return content + f"\nrandomized_occupancy/RandomizedArrivalDepartureOccupancy.seed = {seed}\n"
+
+
+def wait_child(pid, timeout):
+    """Bound a POSIX/native fork deadlock rather than wait indefinitely."""
+    deadline = time.monotonic() + timeout
+    try:
+        while time.monotonic() < deadline:
+            done, status = os.waitpid(pid, os.WNOHANG)
+            if done:
+                return os.waitstatus_to_exitcode(status)
+            time.sleep(0.05)
+        raise TimeoutError("simulator branch timed out; discard this case")
+    except BaseException:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+        raise
 
 
 class Branches:
@@ -165,8 +200,7 @@ class Branches:
                 for ptr, state in zip(streams, jit):
                     rng.rnd_set_state(ptr(), state)
                 return j
-            _, status = os.waitpid(pid, 0)
-            check(os.waitstatus_to_exitcode(status) == 0, f"{kind} fork failed at {self.tick}")
+            check(wait_child(pid, a.arm_timeout) == 0, f"{kind} fork failed at {self.tick}")
         return inc
 
     def trace_path(self, t, kind):
@@ -193,7 +227,7 @@ class Branches:
                 continue
             opening = verified_opening(base)
             row = dict(split=a.split, case=a.case, layout=layout, weather=weather,
-                       date=a.start.split()[0], load="cool-only", **sample)
+                       date=a.start.split()[0], reset_at=a.start, load="cool-only", **sample)
             item = dict(tick=t, ahu=row["ahu"], actual_intervention_end=base[0]["end"],
                         actual_followthrough_end=base[-1]["end"],
                         matched_noop_steps=len(noop), components=list(COMPONENTS))
@@ -207,6 +241,14 @@ class Branches:
                 row.update(adv_opening=full, opening_n_steps=len(base), opening_tick=opening)
                 item["next_opening"] = {"opening_tick_end": base[opening]["end"],
                                         "adv_to_fixed_end": full, **outcome}
+            if a.safety_details:
+                # The fixed opening window is shared by the matched occupancy paths.
+                checks = {}
+                for name, trajectory in (("incumbent", base), ("challenger", alt)):
+                    checks[name] = dict(full=safety_window(trajectory),
+                                        opening_first_hour=(safety_window(trajectory[opening:opening+12])
+                                                            if opening is not None else None))
+                item["safety"] = checks
             rows.append(row)
             evidence.append(item)
         return rows, evidence, noops
@@ -268,23 +310,31 @@ def simulate(a, out, work, branches):
             check(None not in (meters["electric_total"], meters["gas_boiler"]), "missing physical meter")
             occ = hashlib.sha256()
             cold = hot = occupied = 0
+            worst_cold = worst_hot = 0.
             for name, z in sorted(info.zone_reward_infos.items()):
                 occ.update(name.encode() + b"\0" + struct.pack("!d", z.average_occupancy))
                 if z.average_occupancy > 0:
                     occupied += 1
                     cold += z.zone_air_temperature < z.heating_setpoint_temperature
                     hot += z.zone_air_temperature > z.cooling_setpoint_temperature
+                    if a.safety_details:
+                        vals = (z.zone_air_temperature, z.heating_setpoint_temperature, z.cooling_setpoint_temperature)
+                        check(all(math.isfinite(x) for x in vals), "invalid occupied-room temperatures")
+                        worst_cold = max(worst_cold, vals[1] - vals[0])
+                        worst_hot = max(worst_hot, vals[0] - vals[2])
             part.update(electric_kwh=meters["electric_total"], gas_kwh=meters["gas_boiler"], cold=cold, hot=hot)
             branches.trace.append(dict(action=digest(act), obs=digest(obs), occ_hash=occ.hexdigest(),
                                        end=info.end_timestamp.ToJsonString(), occupied=occupied,
                                        date=env.building.current_timestamp.date().isoformat(), parts=part))
+            if a.safety_details:
+                branches.trace[-1]["extreme_K"] = [worst_cold, worst_hot]
         branches.finish_child()
         env.close()
     rows, evidence, noops = branches.build_outputs()
-    check(rows, "no distinct admissible first actions; choose another dated scenario or probe interval")
     receipt = dict(scenario=a.scenario, seed=a.seed, actual_start=actual_start, end_tick=a.end_tick,
                    warm=a.warm, spacing=a.spacing, probe_steps=a.probe_steps, max_samples=a.samples,
                    selected=len(branches.samples), emitted_noops=noops, pairs=len(rows),
+                   collection_status="paired" if rows else "no distinct admissible first action",
                    notebook_sha256=V68_SHA256, config_sha256=hashlib.sha256(cfg.read_bytes()).hexdigest(),
                    versions={p:version(p) for p in ("numpy", "numba", "gin-config")}, rows=evidence)
     (out/"receipt.json").write_text(json.dumps(receipt, indent=2, allow_nan=False) + "\n")
@@ -305,12 +355,14 @@ def main():
     p.add_argument("--spacing", type=int, default=8)
     p.add_argument("--samples", type=int, default=8)
     p.add_argument("--seed", type=int, default=184271)
+    p.add_argument("--safety-details", action="store_true", help="capture thermal extremes and opening-hour diagnostics")
+    p.add_argument("--arm-timeout", type=int, default=1800, help="fail a stuck simulator arm after N seconds")
     p.add_argument("--out", type=Path, required=True, help="new directory outside the submission")
     a = p.parse_args()
     check(hasattr(os, "fork"), "Use a Linux CPU environment or WSL2 for paired collection.")
     datetime.strptime(a.start, "%Y-%m-%d %H:%M")
     check(0 <= a.warm < a.probe_steps and a.end_tick >= a.probe_steps + 47
-          and a.spacing >= 1 and a.samples >= 1 and 0 <= a.seed < 2**32-1, "invalid collection limits")
+          and a.spacing >= 1 and a.samples >= 1 and a.arm_timeout >= 1 and 0 <= a.seed < 2**32-1, "invalid collection limits")
     a.repo = a.repo.resolve()
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=False)

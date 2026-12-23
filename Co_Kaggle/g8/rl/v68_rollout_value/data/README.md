@@ -44,7 +44,11 @@ simulator, not private or leaderboard evaluations.
 ## Schema
 
 `case, layout, weather, date, tick, split` are metadata used for split auditing
-and equal-case weighting, not predictor inputs. `incumbent, challenger` name
+and equal-case weighting, not predictor inputs. New captures should also include `reset_at` (exact
+reset date and time) for auditing overlap in same-city weather intervals;
+the historical archive only records the reset date, so validation allows any
+reset time on that day and rejects potentially overlapping exposures.
+`incumbent, challenger` name
 the two actual templates. `load` is cool-only in this sample. For each
 of the seven entries in `x` the expression below is clipped to [-8, 8]:
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 import numpy as np
 
@@ -36,6 +37,28 @@ def design(x, incumbent):
     if v.shape != (len(FEATURES),) or not np.isfinite(v).all() or np.max(abs(v)) > 8:
         raise ValueError("expected seven finite, capture-scaled features within [-8, 8]")
     return np.append(v, float(incumbent.startswith("sat_")))
+
+
+def weather_interval(row):
+    """Bound the weather exposure from reset through the latest labeled step."""
+    day = datetime.strptime(row["date"], "%Y-%m-%d")
+    if "reset_at" in row:
+        start = datetime.strptime(row["reset_at"], "%Y-%m-%d %H:%M")
+        if start.date() != day.date():
+            raise ValueError("reset_at does not match reset date")
+        latest_reset = start
+    else:
+        # The historical archive contains dates, not times. Allow any reset
+        # time that day, even when this conservatism rejects a possible split.
+        start = day
+        latest_reset = day + timedelta(days=1)
+    if type(row["tick"]) is not int or row["tick"] < 0:
+        raise ValueError("expected nonnegative five-minute intervention tick")
+    # Include the simulator's end-of-step timestamp, which can be one
+    # five-minute tick beyond the nominal count relative to reset.
+    end = latest_reset + timedelta(minutes=5 * (
+        row["tick"] + max(48, row.get("opening_n_steps", 48)) + 1))
+    return start, end
 
 
 def validate(rows, known_layout_cases=()):
@@ -71,6 +94,24 @@ def validate(rows, known_layout_cases=()):
         overlap = {r[field] for r in train} & {r[field] for r in hold}
         if overlap:
             raise ValueError(f"split leakage in {field}: {sorted(overlap)}")
+    # Different strips can be taken from the same city's hourly CSV. Refuse
+    # overlapping realized weather intervals, conservatively including reset.
+    intervals = {}
+    for split_rows in (train, hold):
+        for r in split_rows:
+            city = r["weather"].rsplit("_", 1)[0]
+            key = (r["split"], city, r["case"])
+            start, end = weather_interval(r)
+            if key in intervals:
+                start = min(start, intervals[key][0])
+                end = max(end, intervals[key][1])
+            intervals[key] = (start, end)
+    for (split, city, case), (start, end) in intervals.items():
+        if split != "train":
+            continue
+        for (hsplit, hcity, hcase), (hstart, hend) in intervals.items():
+            if hsplit == "holdout" and city == hcity and start <= hend and hstart <= end:
+                raise ValueError(f"weather time split leakage: {case}, {hcase}")
     known = {r["layout"] for r in train}
     actual = {r["case"] for r in hold if r["layout"] in known}
     if set(known_layout_cases) != actual:

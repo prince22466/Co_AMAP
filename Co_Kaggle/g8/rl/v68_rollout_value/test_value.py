@@ -30,14 +30,36 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             validate(self.rows + [self.rows[0]])
 
+    def test_distinct_weather_strips_can_still_leak_time(self):
+        rows = copy.deepcopy(self.rows)
+        a = next(r for r in rows if r["case"] == "cdev1")
+        for r in rows:
+            if r["case"] == "chold5p":
+                r["date"] = a["date"]
+        with self.assertRaisesRegex(ValueError, "weather time split leakage"):
+            validate(rows)
+
     def test_explicit_known_layout_cases(self):
         rows = copy.deepcopy(self.rows)
         for r in rows:
             if r["case"] == "chold8a":
                 r["layout"] = self.dev[0]["layout"]
+                r["weather"] = "mock_unseen_city_1"
         train_rows, held = validate(rows, known_layout_cases=["chold8a"])
         self.assertEqual(len(train_rows), 32)
         self.assertEqual(len(held), 32)
+        # Exercise the complete fit/report path with synthetic group metadata,
+        # without treating this relabeling as a measured performance result.
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)/"test.jsonl"
+            out = Path(tmp)/"fit"
+            data.write_text("".join(json.dumps(r)+"\n" for r in rows))
+            result = train(data, out, known_layout_cases=["chold8a"])
+            self.assertEqual(json.loads((out/"model.json").read_text()), self.model)
+            groups = result["heldout_cohorts"]
+            self.assertEqual(groups["known_layout__unseen_city"]["shadow_vs_v68"]["eligible_pairs"], 8)
+            self.assertEqual(groups["unseen_layout__known_city"]["shadow_vs_v68"]["eligible_pairs"], 24)
+            self.assertEqual(groups["known_layout__known_city"]["status"], "not evaluated")
 
     def test_known_layout_wins_do_not_count_toward_unseen_transfer(self):
         ev = {"macro_mae_by_horizon": {"48": {
@@ -52,7 +74,8 @@ class Tests(unittest.TestCase):
     def test_opening_head_needs_real_complete_labels(self):
         rows = copy.deepcopy(self.rows)
         for r in rows:
-            r.update(adv_opening=[0.1, -0.02, 0.03], opening_tick=170, opening_n_steps=190)
+            r.update(adv_opening=[0.1, -0.02, 0.03], opening_tick=170, opening_n_steps=190,
+                     reset_at=r["date"] + " 08:00")
         dev, _ = validate(rows)
         model = fit(dev)
         np.testing.assert_allclose(estimate(model, dev[0]["x"], dev[0]["incumbent"], "opening"),
