@@ -199,3 +199,5 @@ prospective paired labels. Do not relax the safety or comfort gates to make
 the present model look successful.
 
 See [the proposed expanded campaign](CAMPAIGN.md) for a 30-scenario known/unseen layout and weather design, richer causal features, and a staged promotion protocol. It has not been run.
+
+[Learned residual and probability ranking research](residual/README.md) records the broader heating/cooling pilot, isolated ranking gains and failed resource/comfort acceptance. The multi-alternative follow-on campaign is in progress.
