@@ -137,3 +137,5 @@ matched state. Learn candidate ranking and component risk from that observed
 within-state choice set, not just one handpicked rival. Keep uncertainty
 calibration, disjoint transfer cases, next-opening rebound checks and
 full-episode acceptance separate from short-horizon ranking.
+
+Next larger panel: [Campaign2 model results](campaign2/MODEL_RESULTS.md) records 199 paired labels and 18 locked heldout decision states. Four states do have material joint oracle headroom, but the learned model cannot yet select them safely. Campaign3 is a distinct follow-up, not a retune of the frozen test.

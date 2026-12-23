@@ -56,6 +56,14 @@ def verify_case(preset, receipt, rows, mh):
         selected=[a for a in attempts if a["status"]=="paired"]
         req(len(included)==len(selected)==st["retained_alternatives"],"missing state alternatives")
         for r,att in zip(included,selected):
+            anchor=included[0]
+            shared={k:v for k,v in r["features"].items() if not k.endswith("_alt")}
+            anchor_shared={k:v for k,v in anchor["features"].items() if not k.endswith("_alt")}
+            req(shared==anchor_shared and r["x"][:4]==anchor["x"][:4] and
+                r["score_incumbent"]==anchor["score_incumbent"] and
+                r["score_reference_p10"]==anchor["score_reference_p10"] and
+                r["incumbent_parts"]==anchor["incumbent_parts"],
+                "causal parent context differs across alternatives from the same state")
             req(r["state_alt_count"]==len(included) and r["candidate_id"]==r["challenger_index"]==att["candidate_id"] and
                 r["challenger"]==att["challenger"] and r["incumbent_index"]==st["incumbent_index"] and
                 r["incumbent"]==st["incumbent"] and r["load"]==st["load"],"row/state metadata mismatch")
