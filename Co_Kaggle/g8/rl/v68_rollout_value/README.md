@@ -187,6 +187,12 @@ training); cohort counts are descriptive, not independent climate
 replicates. **No promotion:** the model fails Gate A, the tiny cooling
 panel is insufficient for Gate B, and Gate C has not been run.
 
+A direct [original V68 score versus learned scorer comparison](comparison/)
+now also reproduces original native scores on these same 17 states. The
+original ranks the tested alternatives better, and the ungated learned scorer
+worsens the measured held-out paired outcomes. This remains a research
+artifact, not a controller change.
+
 **Next experiment:** find a candidate family with material headroom through
 reopening before spending more compute tuning a model. Then collect broader
 prospective paired labels. Do not relax the safety or comfort gates to make
