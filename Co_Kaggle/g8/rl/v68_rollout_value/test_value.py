@@ -142,6 +142,24 @@ class Tests(unittest.TestCase):
             self.assertEqual(result["acceptance"]["promotion"], "not accepted")
             self.assertEqual(result["shadow_vs_v68"]["available_material_joint"],0)
 
+    def test_prospective_panel_and_opening_fit(self):
+        data = HERE/"data/prospective/pairs.jsonl"
+        with tempfile.TemporaryDirectory() as tmp:
+            result = train(data, Path(tmp), known_layout_cases=["ks1"])
+            self.assertEqual((result["train_pairs"], result["holdout_pairs"]), (9, 8))
+            self.assertEqual(result["verified_opening_labels"], {"in_train": 9, "in_holdout": 8})
+            self.assertEqual(result["decision_horizon"], "opening")
+            self.assertEqual(result["shadow_vs_v68"]["support"], 3)
+            self.assertEqual(result["shadow_vs_v68"]["available_joint"], 0)
+            self.assertEqual(result["shadow_vs_v68"]["proposed"], 0)
+            self.assertFalse(result["acceptance"]["offline_pass"])
+            self.assertEqual(result["acceptance"]["promotion"], "not accepted")
+            groups = result["heldout_cohorts"]
+            for key, n in {"known_layout__unseen_city": 2, "unseen_layout__known_city": 3,
+                           "unseen_layout__unseen_city": 3}.items():
+                self.assertEqual(groups[key]["shadow_vs_v68"]["eligible_pairs"], n)
+            self.assertEqual(groups["known_layout__known_city"]["status"], "not evaluated")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -146,6 +146,47 @@ results separately for known and unseen buildings. Missing meters, untested
 cohorts or missing full-episode runs block promotion. No official hidden-score
 or guaranteed generalization claim.
 
+### New prospective next-opening pilot
+
+A second, preregistered five-case panel was collected with the native-reward
+fork harness. See [the data and receipts](data/prospective/) and
+[collector instructions](collector/). All 17 eligible pairs have verified
+next-opening outcomes; fit on 9 from two training layouts and evaluate on
+8 across the three specified transfer cohorts. Keep this fit separate from
+the larger archive rather than allowing its familiar Singapore weather to
+contaminate the new-city cohort.
+
+```bash
+python train.py --data data/prospective/pairs.jsonl --out /tmp/v68-opening-fit --known-layout-case ks1
+```
+
+The frozen [opening model](results/prospective/model.json) and
+[report](results/prospective/report.json) include the 50-minute, four-hour and
+next-opening heads. The long-horizon evaluation is:
+
+| Macro-case MAE through opening | Weighted energy cost | Weighted carbon | Weighted discomfort |
+|---|---:|---:|---:|
+| Learned | 0.000181899 | 0.0000434625 | 0.000397288 |
+| Zero advantage | 0.000220892 | 0.0000526670 | 0.000201929 |
+
+Cost and carbon prediction errors fell by approximately 17.7% and 17.5%,
+but discomfort error rose by 96.7%. The model did not qualify to switch any
+of the eight held-out actions, and even with hindsight none produced a
+joint outcome of lower cost/carbon and no worse discomfort.
+
+| Holdout cohort | Actual pairs | In support | Proposed switches | Actual joint opportunities |
+|---|---:|---:|---:|---:|
+| Known layout, unseen city | 2 | 0 | 0 | 0 |
+| Unseen layout, known city | 3 | 2 | 0 | 0 |
+| Unseen layout, unseen city | 3 | 1 | 0 | 0 |
+| Known layout, known city | Not evaluated | — | — | — |
+
+These are single-intervention outcomes, not full-policy test scores. Two
+Singapore holdout cases overlap weather exposure with each other (not with
+training); cohort counts are descriptive, not independent climate
+replicates. **No promotion:** the model fails Gate A, the tiny cooling
+panel is insufficient for Gate B, and Gate C has not been run.
+
 **Next experiment:** find a candidate family with material headroom through
 reopening before spending more compute tuning a model. Then collect broader
 prospective paired labels. Do not relax the safety or comfort gates to make
