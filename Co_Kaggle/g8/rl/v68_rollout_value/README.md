@@ -1,4 +1,6 @@
-# Learn the value of a V68 cooling action
+# V68 rollout-score learning experiments
+
+**Start here: [final research handoff and campaign index](FINAL_REPORT.md).** Eight prospective research campaigns are now complete; unchanged V68 remains the recommended controller. The material below documents the original starter cooling-action experiment and subsequent early extensions. Later experiments have their own protocols, data, models and reports under `residual/`.
 
 **Research only.** Train a small candidate scorer on measured simulator returns,
 not on V68's own opinions. Keep the Version 68 notebook, candidate generator,
