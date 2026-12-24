@@ -1,0 +1,128 @@
+"""One stock common-seed V67/V68/V70 closed-loop notebook run, with paired diagnostics."""
+import argparse, csv, gzip, hashlib, importlib.util, json, math, os, random, re, struct, sys, time
+from pathlib import Path
+from importlib.metadata import version
+for var in ('OPENBLAS_NUM_THREADS','MKL_NUM_THREADS','OMP_NUM_THREADS','NUMEXPR_NUM_THREADS','NUMBA_NUM_THREADS'):
+    os.environ[var]='1'
+import numpy as np
+
+def sha(b): return hashlib.sha256(b).hexdigest()
+def file_sha(p): return sha(p.read_bytes())
+def check(test,msg):
+    if not test: raise ValueError(msg)
+def writeout(p,x):
+    work=p.with_suffix(p.suffix+'.tmp')
+    work.write_text(json.dumps(x,indent=2,sort_keys=True,allow_nan=False)+'\n')
+    work.replace(p)
+
+HERE=Path(__file__).resolve().parent
+PINS={67:"c78c2e8ae22bc625767cd1ec65b79dff7f4de826efa63d8aa9f43ff2d09615ad",68:"88d8446e7c6e91ad6fab7f4fd1851f2ba98203404bd299df70f18d099e5dd13e"}
+N=8640
+def run(a):
+    t0=time.monotonic()
+    repo=a.repo.resolve(); data=repo/'Co_Kaggle/g8/competition_material/Data'
+    script=Path(__file__).resolve(); case=a.case
+    out=a.out.resolve(); out.mkdir(parents=True,exist_ok=False)
+    panel=json.loads((HERE/'panel.json').read_text())
+    check(case in panel[a.phase],f'case not in {a.phase} manifest: {case}')
+    source=(a.notebook if a.notebook else repo/f'Co_Kaggle/g8/submissions/submission-nb - Version {a.version}.ipynb').resolve()
+    nbsha=file_sha(source)
+    if a.version in PINS: check(nbsha==PINS[a.version],'baseline changed: require review')
+    if a.phase=='holdout':
+        if not a.lock: raise ValueError('holdout requires frozen candidate lock')
+        lock=json.loads(a.lock.read_text())
+        check(lock['panel_sha256']==file_sha(HERE/'panel.json'),'bad panel lock')
+        check(bool(re.fullmatch(r'[0-9a-f]{64}',lock['v70_sha256'])),'invalid frozen model hash')
+        if a.version==70: check(nbsha==lock['v70_sha256'],'V70 differs from freeze')
+        check(a.steps==N,'holdout must be a complete episode')
+    spec=importlib.util.spec_from_file_location('bench_meter',repo/'Co_Kaggle/g8/rl/p24/energy_meter.py')
+    meter_mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(meter_mod)
+    sys.path[:0]=[str(repo),str(data)]
+    from Co_Kaggle.g8.rl.common import simulator as sim
+    from smart_buildings.evaluate import create_building_meta_data,load_hybrid_environment
+    cfg=data/'smart_buildings/training_scenarios'/case/'config.gin'
+    cfgtext=cfg.read_text()
+    weather=re.search(r"(?m)^weather_csv_path\s*=\s*['\"]([^'\"]+)['\"]",cfgtext).group(1)
+    inp=[cfg,cfg.parent/'config.yaml',cfg.parent/'floor_plan.npy',cfg.parent/'zone_map.npy',data/weather]
+    inputs={str(p.relative_to(data)):file_sha(p) for p in inp}
+    core={str(p.relative_to(data)):file_sha(p) for p in sorted((data/'smart_buildings').rglob('*.py'))}
+    os.environ.setdefault('MPLBACKEND','Agg')
+    np.random.seed(701613); random.seed(701613)
+    nbcls=sim.load_controller(a.version,path=source)
+    shadow_path=(repo/'Co_Kaggle/g8/submissions/submission-nb - Version 67.ipynb') if a.shadow67 else None
+    if a.shadow67:
+        check(a.version==68 and file_sha(shadow_path)==PINS[67],'shadow only applies to pinned V68/V67')
+        shadowcls=sim.load_controller(67,path=shadow_path)
+    else: shadowcls=None
+    with sim.simulator_working_directory(data):
+        env=load_hybrid_environment(cfg); env.metrics_path=None
+        env._occupancy_normalization_constant=125.0
+        meta=create_building_meta_data(env,cfg.parent); actspec=env.action_spec()
+        policy=nbcls(meta,actspec); shadow=shadowcls(meta,actspec) if shadowcls else None
+        native=env.get_reward_info_and_response
+        rbuf=[]
+        def record(*args,**kwargs):
+            pair=native(*args,**kwargs); rbuf.append(pair); return pair
+        env.get_reward_info_and_response=record
+        obs,_=env.reset(); rbuf.clear()
+        actual_start=env.building.current_timestamp.isoformat()
+        sums=np.zeros(4,dtype=np.float64); energy=meter_mod.SimulatorEnergy()
+        occupancy=hashlib.sha256(); actions=hashlib.sha256(); rew_hash=hashlib.sha256()
+        roomnames=None; first_shadow_difference=None; terms=('energy','carbon','comfort')
+        periods={p:{'occupied_room_steps':0,'cold':0,'hot':0,'worst_cold_K':0.,'worst_hot_K':0.} for p in ('all','opening_hour')}
+        room_stats={}; vacant_steps=0; opening_left=0; opened_day=None; openings=0
+        zone_tags={}
+        with gzip.open(out/'trace.csv.gz','wt',newline='') as fh:
+            writer=csv.writer(fh); writer.writerow(['step','utc_end','action_sha256','reward','energy','carbon','comfort','occupied_rooms','cold','hot','worst_cold_K','worst_hot_K','opening_hour'])
+            for t in range(a.steps):
+                act=sim.validate_action(policy.get_action(obs),actspec)
+                b=act['continuous_action'].astype('<f4',copy=False).tobytes()+act['discrete_action'].astype('<i4',copy=False).tobytes()
+                ah=hashlib.sha256(b); actions.update(ah.digest())
+                if shadow:
+                    cp=sim.validate_action(shadow.get_action(obs),actspec)
+                    if any(not np.array_equal(cp[k],act[k]) for k in act):
+                        first_shadow_difference=t; shadow=None
+                obs,rew,done,trunc,_=env.step(act); rew=float(rew)
+                check((not (done or trunc) or t+1==a.steps) and len(rbuf)==1,f'incomplete or duplicate reward at {t}')
+                info,resp=rbuf.pop()
+                parts=sim.weighted_losses(resp.normalized_productivity_regret,resp.normalized_energy_cost,resp.normalized_carbon_emission,env.reward_function.weights)
+                row=[parts[k] for k in terms]; check(math.isfinite(rew) and rew<=1e-8 and math.isclose(sum(row),-rew,rel_tol=1e-7,abs_tol=1e-8),f'reward mismatch at {t}')
+                sums += np.asarray([rew,*row]); rew_hash.update(struct.pack('!dddd',rew,*row))
+                energy.update(info)
+                now=env.building.current_timestamp
+                stamp=info.end_timestamp.ToJsonString(); occupancy.update(stamp.encode()+b'\0')
+                zones=info.zone_reward_infos; zids=sorted(zones)
+                if roomnames is None:
+                    roomnames=zids; zone_tags={z:z.encode()+b'\0' for z in zids}
+                check(zids==roomnames,'room set changed')
+                day=now.date().isoformat()
+                oc=[]; cold=hot=0; wc=wh=0.
+                for z in zids:
+                    x=zones[z]; n=float(x.average_occupancy); check(n>=0 and math.isfinite(n),'missing occupancy')
+                    occupancy.update(zone_tags[z]+struct.pack('!d',n))
+                    if n<=0: continue
+                    v=float(x.zone_air_temperature); lo=float(x.heating_setpoint_temperature); hi=float(x.cooling_setpoint_temperature)
+                    check(all(map(math.isfinite,(v,lo,hi))) and lo<=hi,'invalid occupied room temperature')
+                    c,h=max(0.,lo-v),max(0.,v-hi); oc.append(z)
+                    st=room_stats.setdefault(z, [0,0,0,0.,0.]); st[0]+=1; st[1]+=c>0; st[2]+=h>0; st[3]=max(st[3],c); st[4]=max(st[4],h)
+                    cold+=c>0; hot+=h>0; wc=max(wc,c); wh=max(wh,h)
+                if oc and vacant_steps>=12 and opened_day!=day:
+                    opening_left=12; opened_day=day; openings+=1
+                vacant_steps=0 if oc else vacant_steps+1
+                for p in (['all','opening_hour'] if opening_left else ['all']):
+                    d=periods[p]; d['occupied_room_steps']+=len(oc); d['cold']+=cold; d['hot']+=hot
+                    d['worst_cold_K']=max(d['worst_cold_K'],wc); d['worst_hot_K']=max(d['worst_hot_K'],wh)
+                writer.writerow([t,stamp,ah.hexdigest(),repr(rew),*(repr(q) for q in row),len(oc),cold,hot,repr(wc),repr(wh),int(opening_left>0)])
+                opening_left=max(0,opening_left-1)
+                if (t+1)%288==0 or t in (0,11):
+                    progress={'case':case,'version':a.version,'completed_steps':t+1,'mean_loss_so_far':-float(sums[0]/(t+1)),'seconds':round(time.monotonic()-t0,2)}
+                    writeout(out/'progress.json',progress); print(json.dumps(progress),flush=True)
+        end=env.building.current_timestamp.isoformat(); env.close()
+    check(file_sha(source)==nbsha,'source changed during run')
+    meter=energy.report(); check(None not in meter.values(),'one or more meters missing')
+    stats={'version':a.version,'scenario':case,'phase':a.phase,'steps':a.steps,'full_episode':a.steps==N,'mean_reward':float(sums[0]/a.steps),'loss':abs(float(sums[0]/a.steps)),**dict(zip(terms,(float(x/a.steps) for x in sums[1:]))),'kwh':meter,'total_raw_kwh':meter['gas_boiler']+meter['electric_total'],'room_safety':periods,'room_stats_columns':['occupied_room_steps','cold_steps','hot_steps','worst_cold_K','worst_hot_K'],'by_room':room_stats,'opening_hour_windows':openings,'action_sha256':actions.hexdigest(),'occupancy_and_time_sha256':occupancy.hexdigest(),'reward_sha256':rew_hash.hexdigest(),'source_sha256':nbsha,'input_sha256':inputs,'simulator_source_tree_sha256':sha(json.dumps(core,sort_keys=True).encode()),'panel_sha256':file_sha(HERE/'panel.json'),'bench_sha256':file_sha(script),'start':actual_start,'end':end,'terminated':bool(done),'truncated':bool(trunc),'time_seconds':round(time.monotonic()-t0,3),'versions':{n:version(n) for n in ('numpy','numba','pandas','gin-config','gymnasium','protobuf','holidays','scipy')},'shadow_67':None if not a.shadow67 else {'notebook_sha256':PINS[67],'all_steps_exact':first_shadow_difference is None,'first_mismatch_zero_based':first_shadow_difference}}
+    writeout(out/'receipt.json',stats)
+    print(json.dumps({k:stats[k] for k in ['scenario','version','loss','energy','carbon','comfort','shadow_67']}))
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--repo',type=Path,required=True);p.add_argument('--case',required=True);p.add_argument('--phase',choices=['dev','holdout'],default='dev');p.add_argument('--version',type=int,choices=[67,68,70],required=True);p.add_argument('--notebook',type=Path);p.add_argument('--steps',type=int,default=N);p.add_argument('--shadow67',action='store_true');p.add_argument('--lock',type=Path);p.add_argument('--out',type=Path,required=True)
+    a=p.parse_args(); check(0<a.steps<=N,'invalid steps');run(a)
