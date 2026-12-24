@@ -1,3 +1,11 @@
+# Corrected-parent update: historical package versus current notebook
+
+The canonical Version 73 notebook and builder now target the exact corrected V71 SHA `6157baffd5a6fd5fa46d7160671834e8b180a3236fa0c0f887f8feef4ddea456`, with the original selected trained parameters transferred unchanged. [Current compatibility status and commands](README.md), [build receipt](results/corrected-parent-build-receipt.json), [focused tests](results/corrected-parent-tests.txt). No new simulator performance or acceptance claim.
+
+The text below describes the **historical original e119 research package**. Its original 46-file package manifest and literal FIT receipt transport are preserved byte-for-byte, and the original source/parent/notebook are in immutable Git commit `3656b5a432b3fe1a9ccf0bc7fb514f456ce849a4`. The original historical `restore_release.py` verifies that old snapshot, including the old builder, README, test fixture and standalone notebook; it is not the verifier for the corrected canonical notebook. To reproduce the historical FIT replay exactly, make an isolated checkout/worktree of that pinned commit, run its `restore_release.py --unpack`, and follow its original commands. Do not edit the historical manifest or relabel its checkpoint parent to make it pass on the corrected snapshot. All original learned parameters/locks/results remain untouched; new corrected-parent artifact SHA and verification are reported separately.
+
+---
+
 # V73 release transport and verification
 
 **Research only. The trained checkpoint did not qualify for calibration or acceptance.** Start with [the model, protocol, results and failure analysis](README.md). The independently stacked V73 branch extends only the selected V71 e119 notebook; it does not depend on V72 occupancy.

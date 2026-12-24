@@ -1,0 +1,140 @@
+--- published-e119/storage_optimizer.py
++++ review-candidate/storage_optimizer.py
+@@ -5,6 +5,26 @@
+ # nonexpansive native-target continuation and quantized same-interval coil compensation bound.
+ import copy as _v71_copy
+ 
++# One stock-physics support domain for observation, admission and backup.
++# Bounds include packed-sensor uncertainty: an estimate of 5 K itself
++# cannot be certified if its upper uncertainty corner exceeds 5 K.
++_V71_MAX_SLEW_K = 5.
++
++
++def _v71_rate_bounds_valid(bounds, centers=None):
++    """Finite positive ordered 2×2 support wholly inside the transaction domain."""
++    try:
++        if len(bounds)!=2 or (centers is not None and len(centers)!=2):return False
++        for i,interval in enumerate(bounds):
++            if len(interval)!=2:return False
++            lo,hi=map(float,interval)
++            if not (math.isfinite(lo) and math.isfinite(hi) and 0.<lo<=hi<=_V71_MAX_SLEW_K):
++                return False
++            if centers is not None and not lo<=float(centers[i])<=hi:return False
++        return True
++    except (ValueError,TypeError,IndexError,OverflowError):
++        return False
++
+ 
+ def _v71_slew(t, command, rise, fall):
+     return min(command, t+rise) if command>=t else max(command,t-fall)
+@@ -51,10 +71,10 @@
+     # sensed tank. Only the small true retention and valve change are allowed.
+     issued=_v71_native(c[water],310.,350.)
+     if issued!=native_target:return None
++    if not _v71_rate_bounds_valid(rate_bounds):return None
+     next_gaps=[]
+     for rr in rate_bounds[0]:
+         for ff in rate_bounds[1]:
+-            if not (0.<rr<=5. and 0.<ff<=5.):return None
+             delta=_v71_slew(actual,issued,rr,ff)-_v71_slew(ref,native_target,rr,ff)
+             if delta < -temp_eps or delta > min(gap_limit,actual-ref)+temp_eps:return None
+             next_gaps.append(max(0.,delta))
+@@ -110,6 +130,7 @@
+         self.max_spell_total_bound_K=0.;self.spell_total_bound_K=0.
+         self.hold_disabled=False;self.cumulative_budget_exhaustions=0
+         self.accepted_rise_samples=0; self.accepted_fall_samples=0
++        self.rate_transition_contradictions=0
+         self.rise=[];self.fall=[];self.days={};self.events=[]
+         self.previous=None;self.tick=None;self.abs_tick=None
+         self.reference=None;self.actual=None;self.rates=None;self.rate_bounds=None;self.valid=False
+@@ -129,12 +150,41 @@
+             vals.append(int(n)%period)
+         return vals[1]*288+vals[0]
+ 
+-    def _supported(self,a):
+-        if len(a)<3 or not all(math.isfinite(x) and self.EPS<x<=5. for x in a):return None
++    def _supported_interval(self,a):
++        if len(a)<3 or not all(math.isfinite(x) and self.EPS<x<=_V71_MAX_SLEW_K for x in a):return None
+         # Treat variation in measured FULL step slew as unsupported, not as
+-        # an excuse to extrapolate uncertain future reachability.
+-        if max(a)-min(a)>4.*self.EPS:return None
+-        return float(np.median(a))
++        # an excuse to extrapolate uncertain future reachability. Crucially
++        # test the SAME uncertainty-expanded interval used for admission
++        # and backup, rather than only testing the sample/median.
++        lo,hi=min(a)-self.EPS,max(a)+self.EPS
++        if max(a)-min(a)>4.*self.EPS or not 0.<lo<=hi<=_V71_MAX_SLEW_K:return None
++        return float(np.median(a)),(lo,hi)
++
++    def _supported(self,a):
++        interval=self._supported_interval(a)
++        return interval[0] if interval is not None else None
++
++    def _transition_consistent(self,old,cmd,measured):
++        """Check the previous issued command before learning today's sample.
++
++        An unmodified physical step also tests the assumed slew model. A
++        supported individual direction can be contradicted before the other
++        direction is identified. With no directional evidence, reject only
++        motion impossible for the stock bounded, monotone slew model.
++        Sensor/serialization comparisons use the existing 4-EPS tolerance.
++        """
++        delta=cmd-old
++        if delta>0.:
++            direction=self._supported_interval(self.rise)
++            lo,hi=direction[1] if direction is not None else (0.,_V71_MAX_SLEW_K)
++            expected=(min(cmd,old+lo),min(cmd,old+hi))
++        elif delta<0.:
++            direction=self._supported_interval(self.fall)
++            lo,hi=direction[1] if direction is not None else (0.,_V71_MAX_SLEW_K)
++            expected=(max(cmd,old-hi),max(cmd,old-lo))
++        else:
++            expected=(old,old)
++        return expected[0]-4.*self.EPS<=measured<=expected[1]+4.*self.EPS
+ 
+     def _drop_support(self):
+         self.previous=None;self.rise.clear();self.fall.clear();self.rates=None;self.rate_bounds=None;self.days.clear()
+@@ -162,15 +212,28 @@
+             return
+         if prev is None or not adjacent:return
+         old,cmd=prev['actual'],prev['issued'];delta=t-old;request=cmd-old
+-        if delta*request>0. and abs(delta)>self.EPS and abs(request)-abs(delta)>self.EPS and abs(delta)<=5.:
++        # Validate against PRE-existing evidence before adding a sample.
++        # Otherwise a stall/overshoot/reversal or partial step inconsistent
++        # with prior non-saturated slew may silently keep stale rate support.
++        # There is no physical surplus to reconcile after an untouched native
++        # step: discard support and learn fresh contiguous evidence without a
++        # permanent fault. Outstanding modified/retained states are different.
++        if not self._transition_consistent(old,cmd,t):
++            self.rate_transition_contradictions+=1
++            if prev['modified'] or prev['gap']>self.EPS:
++                self.fault_latched=True;self.reference_mismatch_steps+=1;self.outstanding_unverified=True
++            self._drop_support()
++            return
++        if delta*request>0. and abs(delta)>self.EPS and abs(request)-abs(delta)>self.EPS and abs(delta)<=_V71_MAX_SLEW_K:
+             a=self.rise if delta>0. else self.fall
+             a.append(abs(delta));del a[:-self.WINDOW]
+             if delta>0.:self.accepted_rise_samples+=1
+             else:self.accepted_fall_samples+=1
+-        rise,fall=self._supported(self.rise),self._supported(self.fall)
+-        self.rates=(rise,fall) if rise is not None and fall is not None else None
+-        self.rate_bounds=((min(self.rise)-self.EPS,max(self.rise)+self.EPS),
+-                          (min(self.fall)-self.EPS,max(self.fall)+self.EPS)) if self.rates else None
++        rise,fall=self._supported_interval(self.rise),self._supported_interval(self.fall)
++        if rise is not None and fall is not None:
++            self.rates=(rise[0],fall[0]);self.rate_bounds=(rise[1],fall[1])
++        else:
++            self.rates=None;self.rate_bounds=None
+         # A previous real intervention must be reconciled against the actual
+         # issued command and the independently maintained native setpoint.
+         if prev['modified'] or prev['gap']>self.EPS:
+@@ -194,7 +257,8 @@
+         self.max_retained_inventory_kwh=max(self.max_retained_inventory_kwh,self.C*max(0.,t-self.reference))
+ 
+     def supports_stock(self,b,actor):
+-        if (not self.valid or self.rates is None or self.rate_bounds is None or self.fault_latched or actor.hvac_id is None
++        if (not self.valid or self.rates is None or not _v71_rate_bounds_valid(self.rate_bounds,self.rates)
++                or self.fault_latched or actor.hvac_id is None
+                 or actor.hvac_id.is_ashp or actor.instant_boiler is not False):
+             return False
+         # Published stock default header=0, VAV Kv=.108 and bounds 310..350,

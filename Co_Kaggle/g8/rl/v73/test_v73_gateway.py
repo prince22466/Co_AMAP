@@ -26,7 +26,7 @@ from build_v73 import PARENT_SHA, build_notebook
 
 HERE=Path(__file__).resolve().parent
 PARENT=Path(os.environ.get('V73_PARENT','../../submissions/submission-nb - Version 71.ipynb'))
-V73=Path(os.environ.get('V73_TEMPLATE',str(HERE/'v73-template.ipynb')))
+V73=Path(os.environ.get('V73_TEMPLATE',str(HERE/'v73-corrected-template.ipynb')))
 REPO=Path(os.environ.get('CO_AMAP_ROOT','../../../..'))
 
 
@@ -125,6 +125,7 @@ class GatewayTests(unittest.TestCase):
             self.assertGreater(policy.v73_statistics['supported_calls'],0)
             self.assertGreater(policy.v73_statistics['target_rooms'],0)
             self.assertGreater(n_diff,0)
+            print(f"technical nonzero excitation changed {n_diff}/24 legal gateway commands (not trained performance)")
             np.testing.assert_array_equal(actor._v73_previous_action[0],bb['continuous_action'])
             np.testing.assert_array_equal(actor._v73_previous_action[1],bb['discrete_action'])
             # Weights captured once, changing module template doesn't mutate

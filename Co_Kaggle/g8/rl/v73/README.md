@@ -1,3 +1,31 @@
+# V73 on corrected V71 — research-only compatibility update
+
+**No new performance claim; the transferred checkpoint remains unqualified.** The current standalone [Version 73 notebook](../../submissions/submission-nb%20-%20Version%2073.ipynb) extends the corrected exact V71 notebook SHA-256 `6157baffd5a6fd5fa46d7160671834e8b180a3236fa0c0f887f8feef4ddea456`. Standalone V73 SHA-256 `e9b3987e26f2574942b0be1ef2d0aa8164182ec85eee167a6cb2489591506936`. The original V73 training ran on historical V71 e119, not the corrected parent. Its selected parameter SHA-256 `56dfc56630c4ac684500df3cebcae24ffcab4b4192eb067b86cfe86bbcbba9ec` and original checkpoint `0ee85e59d6aad57819d22506be34dc3423c7e4da5a3a571859872ede4a752514` are **unchanged**; the corrected builder deliberately validates the original checkpoint's **historical** parent pin, transfers exact weights, and does not relabel or retrain them. Neither the old rejected model nor this compatibility update meets a deployment/competition acceptance gate.
+
+## Small compatibility guard
+
+Corrected V71 validates current measured slew contradictions inside its existing single `storage_safety.prepare()` call. The original V73 only observed the prior fault flag before that transaction; a newly detected contradiction or lost reference could otherwise leave a stale residual-enable decision. [v73_parent_guard.py](v73_parent_guard.py) observes the result of the **same single** corrected-parent `prepare()`, then blocks V73 residual inference for current invalid observation, newly detected contradiction, fault/unverified hold, or actual/reference difference. It does not duplicate preparation, mutate the V71 measured state, change the original learned model/projection source or parameters, or issue another command. The corrected V71 action remains the fallback, including through rollback. Native emergency and storage authority are retained.
+
+## Measured compatibility verification (technical synthetic gateways only)
+
+32 pure/organizer gateway/optimizer/evaluator regressions pass. On targeted seeded physical observations, updated V73 abstains in the same decision as newly detected native stall or sticky retained-surplus fault (one prepare call), exactly preserves corrected V71 typed action and storage reports on those steps, and the zero head matches corrected-parent behavior including 5 K uncertainty-boundary denial and a genuine supported tiny hold followed by immediate compensated active service. The baked selected checkpoint exactly matches injection of the same original frozen weights over 40 legal gateway calls; weights remain immutable. A deliberately nontrained nonzero technical excitation changes 23/24 lawful commands, proving integration. The actual transferred selected checkpoint probe changed **0/144** synthetic gateway commands despite 131 supported calls and 58 changed room-target opportunities; this is not evaluation performance or evidence of improvement. No actual FIT episode, simulator, CAL/final independent role or Kaggle run was performed on the corrected-parent notebook. See [verification](results/corrected-parent-compatibility.json), [test receipt](results/corrected-parent-tests.txt), and [standalone build receipt](results/corrected-parent-build-receipt.json).
+
+Build the corrected notebook with exact parent and historical selected artifact:
+
+```bash
+python build_v73.py --base '../../submissions/submission-nb - Version 71.ipynb' \
+  --checkpoint checkpoints/selected.json --output rebuilt73-corrected.ipynb --receipt rebuilt73-corrected.json
+CO_AMAP_ROOT=../../../.. V73_PARENT='../../submissions/submission-nb - Version 71.ipynb' \
+  V73_TEMPLATE=v73-corrected-template.ipynb python -m unittest -v \
+  test_v73_model.py test_v73_gateway.py test_v73_train.py test_v73_eval.py test_v73_corrected_parent.py
+```
+
+The original zero-head template, training/evaluation source, original checkpoint/locks and all earlier research results are preserved as **historical e119 provenance**. The unchanged historical trainer and evaluator pin the old parent and do not authorize any corrected-parent run. To verify the original full 46-artifact FIT package and exact historical training replay, use immutable [original V73 research snapshot commit `3656b5a…`](https://github.com/prince22466/Co_AMAP/tree/3656b5a432b3fe1a9ccf0bc7fb514f456ce849a4) (including original parent and notebook), not the changed canonical corrected notebook or builder. See [release notes](RELEASE.md). A fresh corrected-parent training/evaluation protocol would need separate review and re-registration. Existing V73 experiments B and C also remain historical and are not retuned or reinterpreted here.
+
+---
+
+## Historical report on the original e119 parent (unchanged measured evidence)
+
 # V73: structured reward-trained residual behavior on V71 e119
 
 **Experimental research, not a proven competition improvement.** Directly extends the selected V71 e119 controller (`e11944fc6b5963f2ae109aec642249a5d5264f34765626df9fb88d6100594b23`) and does not depend on V72 occupancy. Native occupancy, emergency logic, competition bounds and the exact V71 measured-water storage transaction remain authoritative. V71 itself is an experimental parent; do not treat it as a guaranteed safety certification.
