@@ -1,0 +1,19 @@
+# Collect diverse native candidate residual targets
+
+This offline harness reuses the previously tested V68 paired collector and original-score hooks. It does not change `_build_candidates`, `_advance`, the simulator, or the submitted policy. The outcome-independent exploration sampler only exists during data collection; **it is not a new hand-written controller**.
+
+- Predeclare city/layout/date/split, maximum interventions, load filter and probe window in [panel.tsv](panel.tsv). Do not replace empty cases or tune dates after seeing labels. The panel includes intentional known-layout/new-city transfer and independently unseen layouts in known and unseen cities. Geographic identifiers are for split grouping, never learned inputs.
+- At each eligible normal MPC decision, consider all existing finite candidate templates with different native proposed commands, including heating, cooling, coasting, mixed and other available candidates. Require non-emergency operation, preserve V68's hard constraints and projections. Prefer the least previously sampled challenger family within that case, then smaller original score as a deterministic tie-breaker; never use outcomes. The sampled template is forced for exactly one offline first action and ordinary V68 resumes. If the gateway command actually did not change, retain the attempt count but omit a fake pair.
+- Fork from the complete state, restore Python/NumPy/Numba random states, require native reward accounting, exact no-change trajectory equality and paired time/per-zone occupancy hashes. Each child records only the selected 10- or 48-tick window; future observations after the first command are used for targets and audits, never input features.
+- The fresh initial corpus uses **10 ticks = 50 minutes**. There are no four-hour or next-opening labels in this panel unless independently collected at those lengths. This is short-horizon supervision and one intervention, not a repeatedly deployed policy score. It cannot establish no rebound or promotion.
+- Inputs are decision-time physics/controller context: continuous outside, return, comfort margins, idle drift, learned gain/memory/error, visible controller schedule/clock, estimated cost weights, current observed temperature/people context with validity masks, projected per-candidate actuator quantities, robust original scores and their same-corner operating + signed terminal contributions. `occupied_zone_fraction` denotes the controller's inferred non-vacant-zone fraction, not private occupancy truth. The seven earlier cooling features `x` are retained with a nonnegative cooling-demand magnitude for mixed/heat inputs. Neither scenario identity nor true future tariff/occupancy/meter data is a feature.
+- Labels are the measured challenger minus incumbent three weighted losses, each normalized by that exact incumbent horizon's combined weighted loss. Physical electricity/gas totals and cold/hot occupied room counts are separate in receipts. The original score is a scalar proxy with a terminal estimate, not the measured competition result.
+
+Use the same Linux CPU environment as the earlier prospective panel. From the project root containing `train.py`:
+
+```bash
+python residual/collector/run_panel.py --repo "$(git rev-parse --show-toplevel)" --out /tmp/short-replay
+python -m unittest discover -s residual/collector -p test_panel.py
+```
+
+The runner installs no packages and writes only the requested fresh output directory. Original package versions can be reconstructed from the earlier runtime provenance. `--horizon 48` captures separate real four-hour windows, with greater CPU expense. Control replay checks and all original scores are independently validated in `assemble.py`. The no-op and alternative children never evaluate the learned model; the learner is a separate offline program.
