@@ -27,7 +27,7 @@ A future offline oracle experiment must inject exact current/rewarded room vacan
 ## Reproduction
 
 ```
-cd Co_Kaggle/g8/rl/v72/room_arrival_eval
+cd Co_Kaggle/g8/other_training/v72/room_arrival_eval
 python -m unittest -v test_room_events
 python room_events.py --historical-root /path/to/authorized/frozen/prefix-run --out /tmp/room_event_results.json
 ```

@@ -60,7 +60,7 @@ distribution, expectation and total-consistent MAP, plus trajectory10 60-minute
 future count distribution and per-room marginal mode when history supports it.
 Future forecast uses no realized future headcount. Get the last prediction with
 TransferPolicy.get_occupancy_prediction(). No new controller-performance claim;
-not qualified for submission. See rl/v72/trajectory_prior/README.md.\n''').splitlines(keepends=True)
+not qualified for submission. See [V72 trajectory research](../other_training/v72/trajectory_prior/README.md).\n''').splitlines(keepends=True)
     output=json.dumps(nb).encode()
     receipt={'scope':'Prediction-only append to pinned V72; original code prefix and controller/admission unchanged. No refit or controller score claim.',
              'base_notebook_sha256':BASE_SHA,'base_code_sha256':digest(old.encode()),

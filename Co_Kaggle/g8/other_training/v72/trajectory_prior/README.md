@@ -57,7 +57,7 @@ Streaming integration was audited against the already-scored frozen batch archiv
 Python 3.12; standalone notebook uses NumPy only for the new runtime. Historical immutable V72 package/manifests remain unchanged. The prior `rebuild_notebook.py` reproduces the **pre-trajectory corrected-parent** notebook (SHA-256 `4ce210457acdbc8d4f7fa502818e47f989853ce62a15c8c0937c62b52e6195cb`) and old e119 historical version via its existing flag. Use the exact pre-trajectory rebuilt artifact as the input to the new canonical builder:
 
 ```bash
-V72=Co_Kaggle/g8/rl/v72
+V72=Co_Kaggle/g8/other_training/v72
 python "$V72/verify_package.py" --unpack restored-v72
 python "$V72/rebuild_notebook.py" --repo . --artifacts restored-v72 --out Version72-pre-trajectory.ipynb
 python "$V72/trajectory_prior/build_notebook.py" --base Version72-pre-trajectory.ipynb --out Version72-rebuilt.ipynb

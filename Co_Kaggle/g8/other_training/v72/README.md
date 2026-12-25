@@ -1,5 +1,7 @@
 # V72 — learned room-occupancy replacement (research only; acceptance failed)
 
+**Location:** V72 is a supervised occupancy-prediction research package, now in `Co_Kaggle/g8/other_training/v72`. The original evidence and historical receipts retain their immutable bytes and provenance; only active path references and the canonical notebook Markdown/build receipt changed with this relocation. [Relocation verification](relocation_verification.json).
+
 **Integrated count-first prediction extension:** the canonical notebook now adds causal `clock10` current-count correction and `trajectory10` future 60-minute count prediction, with separate public `count_prediction` outputs and the existing controller/admission path unchanged. See [runtime API, model evidence and canonical rebuild instructions](trajectory_prior/README.md). Independent current MAP count MAE improved 1.66%; future 60-minute modal MAE improved 3.22% compared with clock-only histories on common support. Not all metrics improved; no controller-performance qualification.
 
 The remaining documentation below describes the **pre-trajectory** corrected-parent and historical e119 experiments; it preserves their immutable build and model pins.
@@ -37,15 +39,15 @@ Factual learned count inference on common native-available rows improved MAE in 
 With repository checkout containing the exact **corrected V71** and Python 3.12 (the canonical V72 pin):
 
 ```bash
-python Co_Kaggle/g8/rl/v72/verify_package.py
-python Co_Kaggle/g8/rl/v72/verify_package.py --unpack restored-v72
-python Co_Kaggle/g8/rl/v72/rebuild_notebook.py --repo . --artifacts restored-v72 --out Version72-rebuilt.ipynb
+python Co_Kaggle/g8/other_training/v72/verify_package.py
+python Co_Kaggle/g8/other_training/v72/verify_package.py --unpack restored-v72
+python Co_Kaggle/g8/other_training/v72/rebuild_notebook.py --repo . --artifacts restored-v72 --out Version72-rebuilt.ipynb
 ```
 
 All original artifact names and hashes are preserved in the restored copy (including `records/model.json`, `records/notebook_build.json` and `training_data_synthetic_fit_cal.zip`). The immutable `START_HERE.md`, `RESULTS_V72_E119.md` and original experiment records retain their historical context. No source dataset access or model fitting is needed for either historical notebook rebuild. To rebuild the new canonical notebook, run `trajectory_prior/build_notebook.py` on the exact pre-trajectory output above (see its README). To reproduce the historical exact e119 notebook and receipt instead, provide the original exact V71 notebook explicitly:
 
 ```bash
-python Co_Kaggle/g8/rl/v72/rebuild_notebook.py --repo . --parent Co_Kaggle/g8/other_training/v71/experiments/historical_e119/candidate.ipynb --artifacts restored-v72 --out Version72-historical.ipynb --historical-e119
+python Co_Kaggle/g8/other_training/v72/rebuild_notebook.py --repo . --parent Co_Kaggle/g8/other_training/v71/experiments/historical_e119/candidate.ipynb --artifacts restored-v72 --out Version72-historical.ipynb --historical-e119
 ```
 
 Do not rerun or tune against the released independent cases. V71 remains the native-occupancy parent; V73 is a **separate** sibling experiment, not based on V72.

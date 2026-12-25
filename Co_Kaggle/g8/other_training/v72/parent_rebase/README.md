@@ -39,15 +39,15 @@ or substituted into the original 97-file manifest.
 From the repository root, with the corrected V71 notebook present:
 
 ```bash
-python Co_Kaggle/g8/rl/v72/verify_package.py --unpack restored-v72
-python Co_Kaggle/g8/rl/v72/rebuild_notebook.py --repo . --artifacts restored-v72 --out rebuilt-v72.ipynb
+python Co_Kaggle/g8/other_training/v72/verify_package.py --unpack restored-v72
+python Co_Kaggle/g8/other_training/v72/rebuild_notebook.py --repo . --artifacts restored-v72 --out rebuilt-v72.ipynb
 ```
 
 Historical exact e119 evidence is reproducible with an exact copy of the
 original V71 notebook, archived in the corrected V71 PR:
 
 ```bash
-python Co_Kaggle/g8/rl/v72/rebuild_notebook.py --repo . --parent Co_Kaggle/g8/other_training/v71/experiments/historical_e119/candidate.ipynb --artifacts restored-v72 --out rebuilt-v72-historical.ipynb --historical-e119
+python Co_Kaggle/g8/other_training/v72/rebuild_notebook.py --repo . --parent Co_Kaggle/g8/other_training/v71/experiments/historical_e119/candidate.ipynb --artifacts restored-v72 --out rebuilt-v72-historical.ipynb --historical-e119
 ```
 
 Both routes were executed and reproduced their respective notebook and build
@@ -97,7 +97,7 @@ export V72_HISTORICAL_PARENT="$PWD/Co_Kaggle/g8/other_training/v71/experiments/h
 export V72_HISTORICAL_NOTEBOOK="$PWD/rebuilt-v72-historical.ipynb"
 export V72_MODEL_SOURCE_DIR="$V72_RESTORED_ARTIFACTS/source"
 export V72_MODEL_ARTIFACT="$V72_RESTORED_ARTIFACTS/records/model.json"
-python -m unittest discover -s Co_Kaggle/g8/rl/v72/parent_rebase -p test_parent_rebase.py -v
+python -m unittest discover -s Co_Kaggle/g8/other_training/v72/parent_rebase -p test_parent_rebase.py -v
 PYTHONPATH="$V72_RESTORED_ARTIFACTS/integration:$V72_MODEL_SOURCE_DIR" python -m unittest -v test_projection test_gateway_fixture test_physical_rollback_fixture test_guarded_backend_parity
 V71_REPO="$PWD" V71_CANDIDATE="$V72_FIXTURE_NOTEBOOK" V71_PUBLISHED="$V72_HISTORICAL_PARENT" python -m unittest discover -s Co_Kaggle/g8/other_training/v71 -p test_review_patch.py -v
 ```
