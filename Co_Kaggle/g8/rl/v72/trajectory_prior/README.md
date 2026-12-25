@@ -2,6 +2,12 @@
 
 **Integrated prediction-only extension.** The standalone V72 notebook now exports two additional count-distribution predictors. The original frozen sequential sensor/count filter remains the causal observer and provides cold-start inference, previous-state transition, guard and admission. No HVAC policy change, no refit of that observer, no qualification or performance claim for the controller. Existing target projection, admission threshold, storage safety and first-arrival/reopening research remain unchanged. V73 is a separate sibling.
 
+## Post-publication correctness review
+
+Review of the original integrated notebook (`0898ccaa…297e`, PR revision `0759b4a5`) confirmed two actionable defects. (1) A shadow-only `ValueError` could reset the original occupancy state and suppress its valid admission, while a `MemoryError` could escape the organizer call. A failed optional-history deepcopy could also abort a speculative V71 tank transaction. These optional operations now fail independently: return a clear unsupported shadow result and discard only optional history; preserve every original guarded output and observer state. If only the bank fails to copy, the selected rollback actor starts a fresh optional bank without changing its original observer. (2) Direct `V72Backend.step` previously reset the shadow after a gap or changed room mapping, but had already advanced the original positional filter: same-size explicit reorder gave stale count estimates, and changing room count could raise a broadcast error. Valid mapping/count changes, noncontiguous or invalid clock intervals now reset the observer **before** advancing it. Invalid explicit identifiers abstain from shadow inference for that frame, retaining original outputs; the next verified mapping starts fresh to prevent latent-state contamination. The organizer already resets on new scenario metadata and chronological gaps.
+
+Eight new adversarial organizer/standalone tests cover injected exception classes (including memory failure), selected storage rollback, room reorder/resize, ambiguous IDs and next-call recovery, invalid/duplicate/gapped clocks, weekly midnight, missing observations, and accessor freshness. All existing tests still pass. The 864-call three-day known-FIT engineering replay remains action- and observation-byte-identical, with unchanged correction/future activation; no scoring or model refit. See [review verification](research/postreview_verification.json). Frozen weights, archival results and controller projection are unchanged.
+
 ## What the new predictor does
 
 1. The original frozen observer estimates a distribution over each room's count, constrained to the **currently observed** public building total. No room ID, hidden capacity, true room occupancy or city-specific schedule is learned online. Ordered public geometry/room keys only distinguish which local history belongs to which room.
@@ -13,7 +19,7 @@ These are adaptive **count predictors**, not new arrival-event/reopening classif
 
 ## Public API and timing
 
-`V72Backend.step(X, G, raw_schedule=None, *, room_ids=None)` retains all original fields. `result['count_prediction']` is the new primary prediction API. Optional public unique `room_ids` must be consistently ordered; default keys detect changes in public static geometry, so the caller must reset the instance on a new building or any indistinguishable room permutation. In the standalone notebook use `TransferPolicy.get_occupancy_prediction()` after `get_action()` to retrieve a defensive copy of the selected actor's latest prediction (None if its path did not infer).
+`V72Backend.step(X, G, raw_schedule=None, *, room_ids=None, reset=False)` retains all original fields. `result['count_prediction']` is the new primary prediction API. Optional public unique scalar `room_ids` must be consistently ordered; changed verified mapping or room count starts a fresh observer and bank, as do detected clock gaps/duplicates. Default keys detect changes in public static geometry, so the caller must explicitly reset (`reset=True` or `reset()`) on a new building with indistinguishable metadata, indistinguishable room permutation, or any interval not observable from weekday/hour. Invalid explicit IDs abstain from the new shadow result without changing original outputs on that frame; subsequent verified identity recolds the observer. In the standalone notebook use `TransferPolicy.get_occupancy_prediction()` after `get_action()` to retrieve a defensive copy of the selected actor's latest prediction (None if its path did not infer).
 
 | Field | Meaning |
 |---|---|
@@ -57,9 +63,13 @@ python "$V72/rebuild_notebook.py" --repo . --artifacts restored-v72 --out Versio
 python "$V72/trajectory_prior/build_notebook.py" --base Version72-pre-trajectory.ipynb --out Version72-rebuilt.ipynb
 python "$V72/trajectory_prior/test_streaming.py"
 python "$V72/trajectory_prior/research/test_trajectory.py"
+# Point CO_AMAP_REPO to the competition checkout, V72_FIXTURE_NOTEBOOK to
+# Version72-rebuilt.ipynb, V72_MODEL_ARTIFACT to restored-v72/records/model.json
+# and V72_MODEL_SOURCE_DIR to V72/source to execute the real adapter regressions.
+python "$V72/trajectory_prior/test_postreview.py"
 ```
 
-[Canonical build receipt](notebook_build.json) pins base, appended code and exact original frozen weights/nomination. New notebook rebuilt twice byte-identically; prior corrected and e119 notebooks and receipts also rebuilt byte-identically. Both historical and new copies must be tested separately (`V72_FIXTURE_NOTEBOOK` in the historical `parent_rebase` suite points at `Version72-pre-trajectory.ipynb`, not the new canonical notebook). Existing guard/organizer/rollback 13 tests, 4 historical parent tests, 5 new streaming tests, and 6 portable research synthetic tests all passed. [Reproduction verification](research/reproduction_verification.json) records FIT re-run and/cache parity.
+[Canonical build receipt](notebook_build.json) pins base, appended code and exact original frozen weights/nomination. New notebook rebuilt twice byte-identically; prior corrected and e119 notebooks and receipts also rebuilt byte-identically. Both historical and new copies must be tested separately (`V72_FIXTURE_NOTEBOOK` in the historical `parent_rebase` suite points at `Version72-pre-trajectory.ipynb`, not the new canonical notebook). Existing guard/organizer/rollback 13 tests, 4 historical parent tests, 5 streaming tests, 6 portable research synthetic tests, and 8 post-publication adversarial tests all passed. [Reproduction verification](research/reproduction_verification.json) records FIT re-run and/cache parity.
 
 ## Research source and data access
 
