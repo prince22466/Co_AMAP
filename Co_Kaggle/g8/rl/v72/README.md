@@ -1,6 +1,10 @@
 # V72 — learned room-occupancy replacement (research only; acceptance failed)
 
-**Do not promote.** This is a genuine supervised learned count/probability model, not reinforcement learning or a hand-written occupancy rule. It replaces the native per-room vacancy decision. The standalone [Version 72 notebook](../../submissions/submission-nb%20-%20Version%2072.ipynb) now uses the corrected V71 storage controller, SHA-256 `6157baffd5a6fd5fa46d7160671834e8b180a3236fa0c0f887f8feef4ddea456`. Updated V72 SHA-256: `4ce210457acdbc8d4f7fa502818e47f989853ce62a15c8c0937c62b52e6195cb`.
+**Integrated count-first prediction extension:** the canonical notebook now adds causal `clock10` current-count correction and `trajectory10` future 60-minute count prediction, with separate public `count_prediction` outputs and the existing controller/admission path unchanged. See [runtime API, model evidence and canonical rebuild instructions](trajectory_prior/README.md). Independent current MAP count MAE improved 1.66%; future 60-minute modal MAE improved 3.22% compared with clock-only histories on common support. Not all metrics improved; no controller-performance qualification.
+
+The remaining documentation below describes the **pre-trajectory** corrected-parent and historical e119 experiments; it preserves their immutable build and model pins.
+
+**Do not promote.** This is a genuine supervised learned count/probability model, not reinforcement learning or a hand-written occupancy rule. It replaces the native per-room vacancy decision. The standalone [Version 72 notebook](../../submissions/submission-nb%20-%20Version%2072.ipynb) now uses the corrected V71 storage controller, SHA-256 `6157baffd5a6fd5fa46d7160671834e8b180a3236fa0c0f887f8feef4ddea456`. Pre-trajectory V72 SHA-256: `4ce210457acdbc8d4f7fa502818e47f989853ce62a15c8c0937c62b52e6195cb`.
 
 **Engineering rebase only.** The trained model remains SHA-256 `22c4b3e989f5c241383fc8adc2d956dbd6c487bc50e29d707c64f649dd082938`. The learned occupancy implementation, model payload, admission threshold, feature transform and runtime memory guard are bit-identical to the historical V72 notebook (`bbdef2fa390bd8aae36049712f8d12a1057ce7fd429da914cb3e85f382ac8f2f`), trained and evaluated with original V71 e119. That historical training reference is not rewritten. All original recorded performance below is for **historical e119 V72**, not the rebased notebook. No refit, recalibration, independent evaluation, or new score claim. See [parent correction, exact artifact pins and tests](parent_rebase/README.md).
 
@@ -38,7 +42,7 @@ python Co_Kaggle/g8/rl/v72/verify_package.py --unpack restored-v72
 python Co_Kaggle/g8/rl/v72/rebuild_notebook.py --repo . --artifacts restored-v72 --out Version72-rebuilt.ipynb
 ```
 
-All original artifact names and hashes are preserved in the restored copy (including `records/model.json`, `records/notebook_build.json` and `training_data_synthetic_fit_cal.zip`). The immutable `START_HERE.md`, `RESULTS_V72_E119.md` and original experiment records retain their historical context. No source dataset access or model fitting is needed for either notebook rebuild. To reproduce the historical exact e119 notebook and receipt instead, provide the original exact V71 notebook explicitly:
+All original artifact names and hashes are preserved in the restored copy (including `records/model.json`, `records/notebook_build.json` and `training_data_synthetic_fit_cal.zip`). The immutable `START_HERE.md`, `RESULTS_V72_E119.md` and original experiment records retain their historical context. No source dataset access or model fitting is needed for either historical notebook rebuild. To rebuild the new canonical notebook, run `trajectory_prior/build_notebook.py` on the exact pre-trajectory output above (see its README). To reproduce the historical exact e119 notebook and receipt instead, provide the original exact V71 notebook explicitly:
 
 ```bash
 python Co_Kaggle/g8/rl/v72/rebuild_notebook.py --repo . --parent Co_Kaggle/g8/other_training/v71/experiments/historical_e119/candidate.ipynb --artifacts restored-v72 --out Version72-historical.ipynb --historical-e119
