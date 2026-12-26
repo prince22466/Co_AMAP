@@ -1,0 +1,272 @@
+--- controller.py
++++ controller.py
+@@ -6013,7 +6013,19 @@
+             m=re.search(r"\d+",str(key))
+             return (int(m.group()) if m else -1,str(key))
+         rooms=set();sensors=set();actions=set()
+-        plant=set(b.supply_indices+b.pressure_indices+b.recirc_indices+b.water_indices)
++        # Do not let native integer casts or a set conceal aliased commands.
++        plant_indices=[]
++        for field,parsed in (('temp_indices',b.supply_indices),
++                             ('pressure_indices',b.pressure_indices),
++                             ('recirculation_indices',b.recirc_indices),
++                             ('water_indices',b.water_indices)):
++            raw=list(meta[field])
++            if any(isinstance(i,(bool,np.bool_)) or not isinstance(i,(int,np.integer))
++                   or not 0<=i<b.n_continuous for i in raw):return False
++            if raw!=parsed:return False
++            plant_indices.extend(raw)
++        plant=set(plant_indices)
++        if len(plant)!=len(plant_indices):return False
+         for key,unit in zip(sorted(assignments,key=order),b.ahus):
+             declared=assignments[key]
+             if not declared or len(declared)!=len(unit['zones']):return False
+@@ -6980,7 +6992,11 @@
+         if not np.isfinite(X).all():return None
+         m=DAYRX['models'][str(h)]
+         center=T+X@np.asarray(m['w'])+m['bias']
+-        return center+m['lo'],center+m['hi']
++        lower,upper=center+m['lo'],center+m['hi']
++        if (lower.shape!=T.shape or upper.shape!=T.shape or not np.isfinite(lower).all()
++                or not np.isfinite(upper).all() or np.any(lower>upper)):
++            return None
++        return lower,upper
+     def _dayrx_build(self,baseline,outside,cur,idle,sl,h):
+         lo,hi=baseline.comfort
+         ci=self._dayrx_coast(outside,cur,idle,sl,h)
+@@ -7003,63 +7019,77 @@
+         a=np.where(heat,np.minimum(lo,idle+cold/hleft),-np.inf)
+         b=np.where(cool,np.maximum(hi,idle-hot/hleft),np.inf)
+         return a,b,ci,heat|cool
++    def apply(self,b,obs,nominal):
++        self._dayrx_failed=False
++        return super().apply(b,obs,nominal)
+     def _dayrx_ready(self,baseline):
+-        return (getattr(baseline,'_v73_complete_mapping',False)
++        return (not getattr(self,'_dayrx_failed',False)
++                and getattr(baseline,'_v73_complete_mapping',False)
+                 and isinstance(self._v72_call_tick,(int,np.integer)) and self._v72_ready
+                 and not self._v73_planner_blocked and self.ctx_people==0
+                 and not self.holiday_mode and not self.ctx_eod_off
+                 and not getattr(self,'deep_weekend_setback',False))
+     def _pre_recovery_targets(self,outside,current,idle,sl,baseline):
+         native=super()._pre_recovery_targets(outside,current,idle,sl,baseline)
+-        if not self._dayrx_ready(baseline) or (native is not None and native[2]):return native
+-        lo,hi=baseline.comfort
+-        h=int(np.clip(13-self.pre_steps,1,13))
+-        if h<3:return native
+-        if native is not None:
+-            v=(native[0]<lo-.5)&(native[1]>hi+.5)
+-            if self.tail_safe and any(self._emergency_risk(current,idle,~v,lo,hi,False)):return native
+-        self._v73_note('rx_pre_evaluated')
+-        solution=self._dayrx_build(baseline,outside,current,idle,sl,h)
+-        if solution is None:return native
+-        a,b,(cl,ch),use=solution
+-        if native is None and np.any(use):
+-            # Inactive rooms retain a no-demand band around their ambient projection.
+-            self._v73_note('rx_pre_advance')
+-            return np.maximum(np.minimum(lo,idle),a),np.minimum(np.maximum(hi,idle),b),False
+-        if native is not None:
+-            ci2=self._dayrx_coast(outside,current,idle,sl,min(13,h+1))
+-            if ci2 is not None and np.all(cl>=lo) and np.all(ch<=hi) and np.all(ci2[0]>=lo) and np.all(ci2[1]<=hi):
+-                self._v73_note('rx_pre_coast')
+-                return None
+-        return native
++        try:
++            if not self._dayrx_ready(baseline) or (native is not None and native[2]):return native
++            lo,hi=baseline.comfort
++            h=int(np.clip(13-self.pre_steps,1,13))
++            if h<3:return native
++            if native is not None:
++                v=(native[0]<lo-.5)&(native[1]>hi+.5)
++                if self.tail_safe and any(self._emergency_risk(current,idle,~v,lo,hi,False)):return native
++            self._v73_note('rx_pre_evaluated')
++            solution=self._dayrx_build(baseline,outside,current,idle,sl,h)
++            if solution is None:return native
++            a,b,(cl,ch),use=solution
++            if native is None and np.any(use):
++                # Inactive rooms retain a no-demand band around their ambient projection.
++                self._v73_note('rx_pre_advance')
++                return np.maximum(np.minimum(lo,idle),a),np.minimum(np.maximum(hi,idle),b),False
++            if native is not None:
++                ci2=self._dayrx_coast(outside,current,idle,sl,min(13,h+1))
++                if ci2 is not None and np.all(cl>=lo) and np.all(ch<=hi) and np.all(ci2[0]>=lo) and np.all(ci2[1]<=hi):
++                    self._v73_note('rx_pre_coast')
++                    return None
++            return native
++        except Exception:
++            self._dayrx_failed=True
++            self._v73_note('rx_optional_failure')
++            return native
+     def _v73_plan_targets(self,baseline,now,soon,people,low,high,current,idle):
+         low,high=super()._v73_plan_targets(baseline,now,soon,people,low,high,current,idle)
+-        self._dayrx_obs(people)
+-        if not DAYRX_POST or not (self._dayrx_ready(baseline) and now and not self._dayrx_seen):return low,high
+-        t=self._dayrx_tick;slot=t%288
+-        ds=[v for d,v in self._dayrx_runs if (d<5)==(t//288<5)][-5:]
+-        if any(x is None for x in ds) or t//288>=5:return low,high
+-        # Shared prior is learned on non-evaluation climate. Shrink toward recorded building first positive clocks.
+-        pop=np.asarray(DAYRX_PRIOR,dtype=float)+float(baseline.morning)*12.
+-        hist=np.asarray(ds,dtype=float)
+-        blend=np.concatenate((hist,pop if len(ds)<2 else np.quantile(pop,[.5])))
+-        early,late=np.quantile(blend,[.25,.75])
+-        spread=max(1.,late-early)
+-        if slot>late-2.+spread:return low,high
+-        h=max(1,int(np.ceil(early-2.-slot)))
+-        if h>12:return low,high
+-        a,z=low.copy(),high.copy();n=0
+-        for u,outside in zip(baseline.ahus,self.ctx_outdoor):
+-            sl=self.slices[id(u)]
+-            ans=self._dayrx_build(baseline,outside,current[sl],idle[sl],sl,h)
+-            if ans is None:continue
+-            aa,zz,_,use=ans
+-            aa=np.maximum(a[sl],aa);zz=np.minimum(z[sl],zz)
+-            if np.any(aa>zz):continue
+-            n+=np.count_nonzero((a[sl]!=aa)|(z[sl]!=zz));a[sl]=aa;z[sl]=zz
+-        self._v73_note('rx_post_evaluated')
+-        if n:self._v73_note('rx_post_target_rooms',n)
+-        return a,z
++        try:
++            self._dayrx_obs(people)
++            if not DAYRX_POST or not (self._dayrx_ready(baseline) and now and not self._dayrx_seen):return low,high
++            t=self._dayrx_tick;slot=t%288
++            ds=[v for d,v in self._dayrx_runs if (d<5)==(t//288<5)][-5:]
++            if any(x is None for x in ds) or t//288>=5:return low,high
++            # Shared prior is learned on non-evaluation climate. Shrink toward recorded building first positive clocks.
++            pop=np.asarray(DAYRX_PRIOR,dtype=float)+float(baseline.morning)*12.
++            hist=np.asarray(ds,dtype=float)
++            blend=np.concatenate((hist,pop if len(ds)<2 else np.quantile(pop,[.5])))
++            early,late=np.quantile(blend,[.25,.75])
++            spread=max(1.,late-early)
++            if slot>late-2.+spread:return low,high
++            h=max(1,int(np.ceil(early-2.-slot)))
++            if h>12:return low,high
++            a,z=low.copy(),high.copy();n=0
++            for u,outside in zip(baseline.ahus,self.ctx_outdoor):
++                sl=self.slices[id(u)]
++                ans=self._dayrx_build(baseline,outside,current[sl],idle[sl],sl,h)
++                if ans is None:continue
++                aa,zz,_,use=ans
++                aa=np.maximum(a[sl],aa);zz=np.minimum(z[sl],zz)
++                if np.any(aa>zz):continue
++                n+=np.count_nonzero((a[sl]!=aa)|(z[sl]!=zz));a[sl]=aa;z[sl]=zz
++            self._v73_note('rx_post_evaluated')
++            if n:self._v73_note('rx_post_target_rooms',n)
++            return a,z
++        except Exception:
++            self._dayrx_failed=True
++            self._v73_note('rx_optional_failure')
++            return (low, high)
+ 
+ class AdaptiveBuildingActor(AdaptiveBuildingActor):
+     def _dayrx_slack(self):
+@@ -7086,23 +7116,34 @@
+         return bool(np.all(np.maximum(lo-l,u-hi) < .25*room_slack))
+     def _pre_recovery_targets(self,outside,current,idle,sl,baseline):
+         rec=super()._pre_recovery_targets(outside,current,idle,sl,baseline)
+-        if (rec is not None and not rec[2] and self._dayrx_ready(baseline)
+-                and self._dayrx_allow_coast(baseline,outside,current,idle,sl,self._dayrx_slack())):
+-            self._v73_note('rx_shift_pre');return None
+-        return rec
++        try:
++            if (rec is not None and not rec[2] and self._dayrx_ready(baseline)
++                    and self._dayrx_allow_coast(baseline,outside,current,idle,sl,self._dayrx_slack())):
++                self._v73_note('rx_shift_pre');return None
++            return rec
++        except Exception:
++            self._dayrx_failed=True
++            self._v73_note('rx_optional_failure')
++            return rec
+     def _v73_plan_targets(self,baseline,now,soon,people,low,high,current,idle):
+         a,b=super()._v73_plan_targets(baseline,now,soon,people,low,high,current,idle)
+-        if not (self._dayrx_ready(baseline) and now and not self._dayrx_seen):return a,b
+-        delay=self._dayrx_slack()
+-        if delay is None:return a,b
+-        a,b=a.copy(),b.copy();n=0
+-        for u,outside in zip(baseline.ahus,self.ctx_outdoor):
+-            sl=self.slices[id(u)]
+-            if self._dayrx_allow_coast(baseline,outside,current[sl],idle[sl],sl,delay):
+-                aa=np.minimum(a[sl],idle[sl]);bb=np.maximum(b[sl],idle[sl])
+-                n+=int(np.sum((aa!=a[sl])|(bb!=b[sl])));a[sl]=aa;b[sl]=bb
+-        if n:self._v73_note('rx_shift_post_rooms',n)
+-        return a,b
++        parent_a,parent_b=a,b
++        try:
++            if not (self._dayrx_ready(baseline) and now and not self._dayrx_seen):return a,b
++            delay=self._dayrx_slack()
++            if delay is None:return a,b
++            a,b=a.copy(),b.copy();n=0
++            for u,outside in zip(baseline.ahus,self.ctx_outdoor):
++                sl=self.slices[id(u)]
++                if self._dayrx_allow_coast(baseline,outside,current[sl],idle[sl],sl,delay):
++                    aa=np.minimum(a[sl],idle[sl]);bb=np.maximum(b[sl],idle[sl])
++                    n+=int(np.sum((aa!=a[sl])|(bb!=b[sl])));a[sl]=aa;b[sl]=bb
++            if n:self._v73_note('rx_shift_post_rooms',n)
++            return a,b
++        except Exception:
++            self._dayrx_failed=True
++            self._v73_note('rx_optional_failure')
++            return parent_a,parent_b
+ 
+ DAYRX_PRIOR=[6.0, 18.0, 23.0]
+ 
+@@ -7299,7 +7340,8 @@
+         intent=self._v73_planning_intent
+         if not ((now or soon) and people==0. and not self.ctx_eod_off and intent is not None
+                 and getattr(b,'_v73_complete_mapping',False)
+-                and not getattr(self,'_v73_planner_blocked',True)):
++                and not getattr(self,'_v73_planner_blocked',True)
++                and not getattr(self,'_dayrx_failed',False)):
+             return low,high
+         try:
+             n=len(low);h=self._v72_model.model.trajectory_history;S=int(intent['forecast_slot'])+1;s=S-2
+@@ -7334,24 +7376,31 @@
+ 
+     def _pre_recovery_targets(self,outside,current,idle,sl,b):
+         old=super()._pre_recovery_targets(outside,current,idle,sl,b)
+-        plan=getattr(self,'_day_first',None)
+-        if plan is None or (old is not None and old[2]):return old
+-        ah,ac,L,U=plan;ah=ah[sl];ac=ac[sl]
+-        if not np.any(ah|ac):return old
+-        # New service can only start inside *public* pre-opening and only on a
+-        # confirmed modeled deficit. All other rooms use zero direct demand
+-        # when the original pre-opening AHU action was None.
+-        if old is None:
+-            lo,hi=b.comfort
+-            l=np.minimum(np.full_like(idle,lo-4.),idle)
+-            u=np.maximum(np.full_like(idle,hi+4.),idle)
+-        else:
+-            l,u,_=old
+-        a=np.where(ah,np.maximum(l,L[sl]),l)
+-        z=np.where(ac,np.minimum(u,U[sl]),u)
+-        if np.any(a>z):return old
+-        self._v73_note('day_first_pre_changes',int(((a!=l)|(z!=u)).sum()))
+-        return a,z,False
++        try:
++            plan=getattr(self,'_day_first',None)
++            if getattr(self,'_dayrx_failed',False):
++                self._day_first=None;return old
++            if plan is None or (old is not None and old[2]):return old
++            ah,ac,L,U=plan;ah=ah[sl];ac=ac[sl]
++            if not np.any(ah|ac):return old
++            # New service can only start inside *public* pre-opening and only on a
++            # confirmed modeled deficit. All other rooms use zero direct demand
++            # when the original pre-opening AHU action was None.
++            if old is None:
++                lo,hi=b.comfort
++                l=np.minimum(np.full_like(idle,lo-4.),idle)
++                u=np.maximum(np.full_like(idle,hi+4.),idle)
++            else:
++                l,u,_=old
++            a=np.where(ah,np.maximum(l,L[sl]),l)
++            z=np.where(ac,np.minimum(u,U[sl]),u)
++            if np.any(a>z):return old
++            self._v73_note('day_first_pre_changes',int(((a!=l)|(z!=u)).sum()))
++            return a,z,False
++        except Exception:
++            self._v73_note('day_first_invalid')
++            self._day_first=None
++            return old
+ 
+ class TransferPolicy(TransferPolicy):
+     pass
