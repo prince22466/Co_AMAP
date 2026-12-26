@@ -1,0 +1,24 @@
+# V73 occupancy-oracle day planning — design and retrospective opportunity
+
+## Research scope
+
+Freeze one complete day's true per-room five-minute occupancy from a generated development building. This is deliberately unavailable in a deployable competition policy: it tests the behavior side independently of occupancy prediction. No future measured temperatures, equipment states, actual future rewards or unseen competition labels are permitted. Current controller observations remain causal; previous-known weather or a forecast may be used, but not actual future weather as though known at decision time.
+
+## Objective and variables
+
+For each of 288 five-minute intervals, choose binary AHU and hot-water availability and continuous SAT, recirculation, differential pressure, zone damper and reheat targets. Simulate whole-building thermal/equipment dynamics with the shared AHU/plant, room air and explicit material storage. Minimize sum of official normalized weighted energy, carbon and occupancy-weighted discomfort, plus end-of-day continuation value. In development, require non-increasing comfort (including room-specific and next opening tails) and lower energy/carbon on actual paired rollouts; reject a surrogate-only improvement. Score must use the official interval normalization and tariff clocks, not raw kWh alone.
+
+## Practical optimization path
+
+1. First benchmark three restricted day-schedule behavior alternatives under exact occupancy (vacancy masking, staggered 60-minute recovery, 120-minute recovery with price-aware cooling reserve) versus corrected V71. This is *finite candidate screening*, not a proof of globally minimal loss.
+2. If useful action support exists, separate a longer planning layer and a fast physical execution layer. Construct per-room time-varying demand/comfort targets over the day, jointly coordinate rooms sharing an AHU (and the common water system), and use V71's legal equipment projection and safety transaction to produce the real first control command. Preserve 5-minute re-planning. The optimizer needs actual action-conditioned thermal transitions, particularly explicit slab state for long horizons; the prior short-horizon passive error improvement alone does not validate active reheat or 24-hour simulations.
+3. Optimize bounded target trajectories, not an unconstrained 288×full-action joint enumeration. A structured search over recovery start, reserve magnitude, and hold/coast transitions is a first low-dimensional planning method. For richer feasibility, use coarse (e.g. 30-minute) room/plant planning decisions, a differentiable or linearized constrained thermal model, then exact V71 5-minute dispatch. The objective must account for shared minimum flow and fan/chiller/boiler use, time-varying price and carbon, and thermal comfort through arrival/reopening; independently optimizing each room is generally infeasible.
+4. Use matched-state actual simulator forks for action label validation. Evaluate performance after the planned day, including next opening and terminal state; fitting/selecting on development only. Replace oracle with V72's frozen causal occupancy distributions only after the behavior design has a genuinely positive oracle result, then evaluate on fresh independent buildings and weather. Never use hidden future room occupancy in a submission.
+
+## Opportunity audit (existing known FIT only)
+
+The nine existing 21-day corrected V71 captures provide 54,432 decisions. There are 126 complete occupied days, 966 room-days, 927 active-room days, 457/927 room first arrivals at least 60 minutes after the building's first arrival, and 671 same-day reopenings after at least 60 minutes vacant. Of 150,696 scheduled room-ticks, 78,687 (52.22%) were actually vacant; 75,106 of these were not declared vacant by the native logic. This is not a measure of wasted energy.
+
+Under a second actual action-aligned audit, of 18,232 running AHU-ticks with common future-label support, 1,854 had all connected rooms vacant during the reward-aligned interval and next 60 minutes, of which 1,495 had a positive reheat command and only 272 had all measured room temperatures within the comfort band at the decision time. 1,294 had no connected-room arrival for the next 120 minutes, with only 133 currently all in band. Much of the operation might be necessary opening recovery. The figures indicate support for measuring time-dependent preheat and hold trade-offs, not automatic opportunities to switch off.
+
+Both audit scripts verify the corrected notebook SHA, captured file SHA, exact `count_action[t] == count_now[t+2]` alignment, and source split. The schedule audit verifies all aggregate counts against public gateway headcount. No raw traces or room identities were exported. The AHU audit obtains a candidate's actual issued run command from the t+1 previous-action slot; the future occupancy labels remain an offline audit only.
