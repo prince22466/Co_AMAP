@@ -1,5 +1,12 @@
 # V74 — diagnose V73 and develop a better planning controller (draft)
 
+## 2026-12-26 partial room service follow-up
+
+[Partial service research](partial_service/README.md) records four frozen development variants, one exact diagnostic replay and a five-case expansion (69,984 actual simulator decisions). Continuous target trimming reduced resource use slightly but increased discomfort; the stricter two-step reserve almost never activated. Direct modeled thermal-equivalent airflow/reheat allocation generated 36 alternatives that passed existing modeled energy and comfort constraints but were rejected by the fixed 0.2% minimum predicted-gain hurdle.
+
+A separately registered positive-only hurdle diagnostic changed only that cutoff at the direct allocation callsite (all safety/resource constraints preserved). It selected 21 actual actions in Fairbanks and saved 0.12624 kWh over nine days, with no strict comfort-tail regression against combined R3. In eight other known FIT cases it issued exactly the same actions as R3. Across the nine development cases the incremental loss reduction is only 0.000929%; the direct four-case comparison against V73 is now −0.34271%. This is a genuine but extremely small engineering gain, not the 10% goal or an accepted V74. No independent or hidden evaluation, no submission.
+
+
 ## 2026-12-26 follow-up — actual V74 development trials
 
 **Outcome: completed the first two optimization directions, but no controller passes acceptance.** The best combined development candidate reduces mean loss by **0.34117% vs V73** (energy −0.00610%, carbon −0.05255%, discomfort −1.85009%). Strict gates remain 0/4 because some individual-room tails worsen and some cases raise resource costs; it also uses 0.07928% more weighted energy and 0.03865% more carbon than V72. Do not treat this as the 10% improvement goal or a new qualified submission.
