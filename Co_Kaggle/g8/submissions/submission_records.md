@@ -76,3 +76,8 @@ current score is  based on 33% of the test data. The final results will be based
 | submission-nb - Version 69 | 0.00956 | [Notebook](submission-nb%20-%20Version%2069.ipynb); independent V67 arm with guarded measured-tank/shared-pump first-action reranking. |
 | submission-nb - Version 70 | 0.00956 | [Notebook](submission-nb%20-%20Version%2070.ipynb) — V68 retains boiler heat during standby when past heating demand suggests that reheating would cost more energy than standby heat loss before the next scheduled opening. |
 | submission-nb - Version 71 | 0.00956 | [Notebook](submission-nb%20-%20Version%2071.ipynb) — V68-based revision of V70 limits retained heat using measured tank heating and cooling rates. It checks that the temperature gap can narrow under the baseline water target and adjusts coil valves to compensate for warmer water. |
+| submission-nb - Version 72 | 0.01128 | [Notebook](submission-nb%20-%20Version%2072.ipynb) —  |
+| submission-nb - Version 73 | 0.01130 | [Notebook](submission-nb%20-%20Version%2073.ipynb) —  |
+| submission-nb - Version 74 | TBD | [Notebook](submission-nb%20-%20Version%2074.ipynb) —  |
+
+
