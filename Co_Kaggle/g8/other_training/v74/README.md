@@ -1,5 +1,17 @@
 # V74 — diagnose V73 and develop a better planning controller (draft)
 
+## 2026-12-26 follow-up — actual V74 development trials
+
+**Outcome: completed the first two optimization directions, but no controller passes acceptance.** The best combined development candidate reduces mean loss by **0.34117% vs V73** (energy −0.00610%, carbon −0.05255%, discomfort −1.85009%). Strict gates remain 0/4 because some individual-room tails worsen and some cases raise resource costs; it also uses 0.07928% more weighted energy and 0.03865% more carbon than V72. Do not treat this as the 10% improvement goal or a new qualified submission.
+
+Three reproducible source-and-aggregate handoffs:
+- [Vacancy-service admission](vacancy_service/README.md): measured, pending and unforced thermal recoverability with native uncertainty. At the two exact Phoenix false-vacancy steps room temperature improved 291.72→294.04 K and 291.61→294.20 K, followed by no worse matched occupied excursions. The learned corroboration threshold fails leave-climate-out calibration and admits zero on the four engineering cases, so is not a general solution. Physical-only retained 19 correct joint-vacancy proposals and no observed false admissions, but raises energy/carbon.
+- [Marginal service-cost optimization](marginal_service/README.md): evaluate native executed air-side dispatch against signed target candidates and service-equivalent candidates. Round 1/2 accepted none; round 3 selected one real Phoenix04 warmer-supply/greater-airflow action (full continuation compressor −0.12088 kWh, fan +0.03801 kWh, gas −0.00391 kWh), with 24 strict tail findings vs V72. No policy trained or promoted.
+- [Combined ablations](joint_ablation/README.md), [expanded third service round](joint_ablation/ROUND3.md): 4 × 2,592 actual decisions per variant against exact reviewed V73 and V72. No hidden or final evaluation. The expanded combined variant retains one genuine marginal service action; aggregate improvements are driven mainly by the vacancy screen and removal of unconditional target tightening.
+
+Next: model safe *partial* room service rather than binary vacancy relaxation, then evaluate joint AHU/plant trajectories with calibrated uncertainty, and expand candidate generation beyond the incumbent's tight resource boundary. Preserve the observed Phoenix fix while reducing unnecessary energy use; select on disjoint climates/buildings only after a strong FIT signal. All sources, tests, build pins and aggregate receipts are archived, rather than a canonical Version 74 notebook that falsely implies qualification.
+
+
 ## Starting point and acceptance
 
 Parent: merged V73 review commit [355852b9](https://github.com/prince22466/Co_AMAP/tree/355852b95cbef23016f5f954c3071f938fe42dd6) (PR #309). The corrected V73 notebook is technically verified but failed performance qualification. No V74 controller has been selected yet. This draft records the investigation before designing a new policy. Do not copy V73 into a differently named notebook and call it a new model.
