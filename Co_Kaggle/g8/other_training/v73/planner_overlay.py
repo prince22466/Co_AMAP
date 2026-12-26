@@ -3,6 +3,48 @@ V73_PLANNER_ENABLED=True
 V73_PLANNER_MODE='soft_existing_service'
 V73_HARD_ARRIVAL_THRESHOLD=None
 
+def _v73_complete_zone_map(b):
+    """Authenticate the static organizer room -> sensor -> actuator map once per episode.
+
+    The native parser can skip a missing zone or accept repeated identifiers.
+    Its permissive fallback stays untouched; only the optional planner abstains.
+    """
+    try:
+        meta=b.building_meta_data
+        assignments=meta['ahu_zone_assignments']
+        fields=list(meta['observation_field_names'])
+        controls=meta['zone_action_indices']
+        if not assignments or len(assignments)!=len(b.ahus):return False
+        # The base policy uses numeric AHU order. Verify the parsed physical
+        # rows, not just the number of learned-row features.
+        def order(key):
+            m=re.search(r"\d+",str(key))
+            return (int(m.group()) if m else -1,str(key))
+        rooms=set();sensors=set();actions=set()
+        plant=set(b.supply_indices+b.pressure_indices+b.recirc_indices+b.water_indices)
+        for key,unit in zip(sorted(assignments,key=order),b.ahus):
+            declared=assignments[key]
+            if not declared or len(declared)!=len(unit['zones']):return False
+            for room,zone in zip(declared,unit['zones']):
+                vav=str(room).replace('room_','VAV_')
+                name=vav+'_zone_air_temperature_sensor'
+                idx=zone['temperature']
+                if (vav in rooms or fields.count(name)!=1 or idx in sensors or
+                        not 0<=idx<len(fields) or fields[idx]!=name):return False
+                rooms.add(vav);sensors.add(idx)
+                for role,field in (('damper','supply_air_damper_percentage_command'),
+                                   ('valve','reheat_valve_percentage_command')):
+                    a=zone[role]
+                    if (isinstance(a,(bool,np.bool_)) or not isinstance(a,(int,np.integer))
+                            or a!=controls[vav][field] or not 0<=a<b.n_continuous
+                            or a in actions or a in plant):return False
+                    actions.add(a)
+        observed={i for i,f in enumerate(fields)
+                  if str(f).startswith('VAV_') and str(f).endswith('_zone_air_temperature_sensor')}
+        return bool(rooms) and rooms==set(controls) and sensors==observed
+    except Exception:
+        return False
+
 class _V73PlannerTankGuard(V71TankSafety):
     def prepare(self, baseline, obs, actor):
         old=self.rate_transition_contradictions
@@ -87,11 +129,20 @@ def _v73_tighten_band(actor,baseline,sl,current,idle,low,high,urgency,in_service
         return None,'invalid_target'
     new=np.clip(np.zeros(len(g)),(a-idle)/g,(z-idle)/g)
     new_vacant=(a<lo-.5)&(z>hi+.5)
-    if (np.any(new_vacant&~vacant) or np.any((orig==0.)&(new!=0.))
+    # Dispatch reconstructs this mask from the final bands. Crossing its
+    # threshold can turn a previously acceptable vacant-room temperature
+    # into an active-room emergency after the pre-check above.
+    if (not np.array_equal(new_vacant,vacant) or np.any((orig==0.)&(new!=0.))
             or np.any(orig*new<0.) or np.any(a-low>.100000000001) or np.any(high-z>.100000000001)):
         return None,'target_contract'
     k=int(np.count_nonzero((a!=low)|(z!=high)))
     if not k:return None,'no_target_change'
+    # Native dispatch reconstructs idle from the lower power bound. Recheck
+    # its actual post-tightening inputs (including rounding at the threshold).
+    if actor.tail_safe:
+        dispatch_idle=a-g*((a-idle)/g)
+        if any(actor._emergency_risk(current,dispatch_idle,~new_vacant,lo,hi,bool(in_service))):
+            return None,'native_emergency_guard'
     return (a,z,k),'tightened'
 
 class AdaptiveBuildingActor(AdaptiveBuildingActor):
@@ -115,6 +166,8 @@ class AdaptiveBuildingActor(AdaptiveBuildingActor):
         self._v73_planning_intent=None
         if not V73_PLANNER_ENABLED:return low,high
         self._v73_note('decision_hook_calls')
+        if not getattr(baseline,'_v73_complete_mapping',False):
+            self._v73_note('room_mapping');return low,high
         if getattr(self,'_v73_planner_blocked',True):
             self._v73_note('storage_abstention');return low,high
         try:
@@ -171,7 +224,9 @@ class TransferPolicy(TransferPolicy):
     """Causal positive-only readiness; original V72 occupancy still active."""
     def __init__(self,building_meta_data,action_spec):
         super().__init__(building_meta_data,action_spec)
-        if V73_PLANNER_ENABLED:self.storage_safety=_V73PlannerTankGuard()
+        if V73_PLANNER_ENABLED:
+            self.storage_safety=_V73PlannerTankGuard()
+            self.baseline._v73_complete_mapping=_v73_complete_zone_map(self.baseline)
         self.v73_planner_statistics={}
     def get_action(self,obs):
         answer=super().get_action(obs)

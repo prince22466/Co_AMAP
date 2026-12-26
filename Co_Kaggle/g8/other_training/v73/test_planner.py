@@ -128,6 +128,69 @@ class PlannerTests(unittest.TestCase):
             a._emergency_risk=lambda *a:(True,False)
             self.assertIsNone(f(a,b,slice(0,2),cur,idle,lo,hi,np.array([1.,1.]),True)[0])
 
+    def test_no_dispatch_vacancy_or_emergency_reclassification(self):
+        with gateway(V73,'boundary') as g:
+            call(g,obs(72),True)
+            policy=g[0]._policy;actor=policy.actor
+            lo,hi=policy.baseline.comfort
+            for sign in ('cold','hot'):
+                with self.subTest(sign=sign):
+                    cur=np.array([291.8 if sign=='cold' else 298.6,295.])
+                    idle=np.array([293. if sign=='cold' else 298.,295.])
+                    low=np.array([293.45,lo]);high=np.array([297.55,hi])
+                    active=~((low<lo-.5)&(high>hi+.5))
+                    self.assertEqual(actor._emergency_risk(cur,idle,active,lo,hi,True),(False,False))
+                    self.assertTrue(actor._emergency_risk(cur,idle,np.ones(2,bool),lo,hi,True)[0])
+                    q,why=g[2]._v73_tighten_band(actor,policy.baseline,slice(0,2),
+                            cur,idle,low,high,np.array([1.,0.]),True)
+                    self.assertIsNone(q);self.assertEqual(why,'target_contract')
+
+    def test_gateway_optional_failure_on_action_changing_step(self):
+        # On this fixed published synthetic fixture the first changed command
+        # is at t=935. Before it, all three arms must see the same history.
+        with gateway(V72,'native') as native,gateway(V73,'enabled') as enabled, \
+                gateway(V73,'faulted') as faulted:
+            water=350.
+            for t in range(936):
+                x=obs(t,water=water)
+                v72=call(native,x.copy(),t==0)
+                v73=call(enabled,x.copy(),t==0)
+                if t==935:
+                    self.assertTrue(any(not np.array_equal(v73[k],v72[k]) for k in v72))
+                    with patch.object(faulted[2],'v73_profile_mass',side_effect=MemoryError):
+                        chosen=call(faulted,x.copy())
+                    self.assertIsNone(faulted[0]._policy.get_planning_intent())
+                    self.assertEqual(faulted[0]._policy.actor._v73_planner_diag['planner_exception'],1)
+                else:
+                    parity(v72,v73)
+                    chosen=call(faulted,x.copy(),t==0)
+                parity(v72,chosen)
+                water=330.+20.*float(v72['continuous_action'][3])
+
+    def test_gateway_abstains_on_ambiguous_or_incomplete_room_maps(self):
+        # The native parser permits aliases/drops missing sensors. V73 must
+        # not give room-specific intent to a duplicate or incomplete map.
+        for mode in ('duplicate_room','shared_actuator','missing_room_sensor'):
+            meta=metadata()
+            if mode=='duplicate_room':
+                meta['ahu_zone_assignments']['ahu_1'][1]='room_1'
+            elif mode=='shared_actuator':
+                meta['zone_action_indices']['VAV_2']=meta['zone_action_indices']['VAV_1'].copy()
+            else:
+                meta['observation_field_names'][7]='unmapped_observation'
+            with self.subTest(mode=mode),patch.dict(call.__globals__,{'metadata':lambda:meta}), \
+                    gateway(V72,mode+'_72') as a,gateway(V73,mode+'_73') as b:
+                water=350.
+                for t in range(4*288):
+                    x=obs(t,water=water)
+                    old=call(a,x.copy(),t==0);new=call(b,x.copy(),t==0)
+                    parity(old,new)
+                    policy=b[0]._policy
+                    self.assertIsNone(policy.get_planning_intent())
+                    water=330.+20.*float(new['continuous_action'][3])
+                self.assertGreater(policy.v73_planner_statistics.get('room_mapping',0),0)
+                self.assertEqual(policy.v73_planner_statistics.get('supported_calls',0),0)
+
     def test_actual_causal_history_and_optional_fault_fallback(self):
         # Fictional public measurements only, chronologically observed
         # through actual organizer gateway. Tank sensor follows last command
@@ -159,6 +222,7 @@ class PlannerTests(unittest.TestCase):
                 water=330.+20.*float(a['continuous_action'][3])
             self.assertGreater(supported,0)
             self.assertTrue(injected)
+            self.assertGreater(active,0)  # a permanent no-op must fail here
             print('fictional gateway support',supported,'target steps',active,'first',first,flush=True)
             call(g,obs(4*288,water=water))
             self.assertIsNone(g[0]._policy.get_planning_intent())

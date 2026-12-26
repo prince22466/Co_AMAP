@@ -2,6 +2,12 @@
 
 **Integrated candidate, not qualified for submission or deployment.** This is the final standalone notebook from the V73 causal-planning wrap-up. It is an experiment on merged V72 occupancy inference and corrected V71 physical storage safety, not a trained RL controller, globally optimized day-ahead control sequence, or proof of the previous perfect-occupancy oracle benefit. The old V73 residual experiments and checkpoints remain separate historical research; none is silently loaded here.
 
+## What changed in code review
+
+- **Ambiguous room maps:** the parent parser may silently prune a declared room with no matching temperature observation, or accept two rooms reading one sensor or writing one actuator. The original V73 checked array shapes and numeric validity, not one-to-one physical identity. In the four-day synthetic organizer-gateway fixture, a duplicate declared room produced 152 supported decisions and eight room-target changes. The corrected optional layer validates the declared room, parsed sensor and actuator mapping against the organizer metadata once per episode. If it is incomplete or ambiguous, the planner abstains; native V72 still chooses the action.
+- **Emergency routing at the vacancy boundary:** native dispatch infers its active-room mask from both band edges. A band 0.55 K outside comfort could tighten to 0.45 K and switch the effective classification *after* the old risk check. For a 294–297 K room at 291.8 K this could turn an accepted vacant-room reading into an active-room emergency. That case was reproduced at the native target/dispatch contract, not observed in the four simulator runs. The planner now preserves the entire native mask and rechecks risk using dispatch's reconstructed idle temperature. No control parameter or threshold was retuned.
+- **Evidence:** [the original aggregate](aggregate.json) belongs to historical enabled notebook SHA-256 `41093e61a6dc723dc0411dc8e23f5ef6dbe6904d361aa27de71f34a40773140b`. [The corrected replay](review_replay.json) reran the new notebook on the same four nine-day FIT initializations. All 10,368 emitted actions, rewards, observations, room traces and target/storage diagnostics were identical, including all 1,053 target-changing steps. Thus the results below also describe this revision on those cases, **not** on new buildings. No hosted Kaggle score or guarantee of mistake-free operation.
+
 ## What the actual controller does
 
 1. Run the exact V72 observation, physical-response, occupancy posterior, vacancy admission, and native target routines. V72's posterior contains the immediately preceding observed five-minute interval, and its `future_60min` is a marginal for the final five minutes of that horizon, **not an arrival-within-hour probability**.
@@ -62,7 +68,14 @@ sha256sum 'submission-nb - Version 73.ipynb' disabled.ipynb
 CO_AMAP_REPO="$REPO" V72_FIXTURE_NOTEBOOK="$V72" python test_planner.py -v
 ```
 
-Expected enabled notebook SHA-256 `41093e61a6dc723dc0411dc8e23f5ef6dbe6904d361aa27de71f34a40773140b`; repeated build byte-identical. Disabled SHA-256 `c47508ed6dc2a6cf0250485a811d4b7ab9baadc860069a8fd2ddae3c88b75cd1`. See build receipts. Five tests passed (actual organizer PolicyAgent gateway, fictional sanitized observations): completed-day/read-only support, no external future/oracle APIs, legal bounded target invariants, disabled/cold start and reset parity, actual causal history and optional-planner-failure fallback. Actual gateway exercise checked four support-driven action-steps in a four-day synthetic fixture. Full paired simulator evidence above is separate. This does not certify performance on unseen buildings.
+Expected reviewed enabled notebook SHA-256 `fad90ee364ac35ef9a73a31cf62d03eea8a44a9da67902b1cb5e83ee34640ae2`; repeated build byte-identical. Disabled SHA-256 `8bea73166900202e59988b9b59a23eb94a8e919690f3508fd825b130df3cd208`. Eight tests exercise the organizer's actual PolicyAgent wrapper (remote transport stubbed, fictional observations), including exact fallback on malformed room maps and an injected failure on a decision that otherwise changes the emitted action, and heating/cooling at the emergency-classification boundary. Actual physical simulation is tested separately.
+
+To compare new V73 runs with the original local per-case outputs (same authorized FIT assets, separate directories), run:
+
+```bash
+python verify_review_replay.py --original "$OLD_RECEIPTS" --reviewed "$NEW_RECEIPTS" \
+  --notebook 'submission-nb - Version 73.ipynb'
+```
 
 Calibration reproduction requires the original nine authorized FIT captures and exact frozen-model posterior cache, intentionally not copied here:
 
