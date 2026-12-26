@@ -1,5 +1,10 @@
 # V74 — diagnose V73 and develop a better planning controller (draft)
 
+## 2026-12-26 whole-day planning milestone
+
+[Full-day research overview](day_planning/README.md), [single pooled V74 fused research notebook](day_planning/fusion/pooled_deadline/pooled_research.ipynb), and [actual nine-case aggregate](day_planning/fusion/pooled_deadline/aggregate.json) are now available. The six-track swarm established a much larger weighted-loss improvement than local partial service: one exact same notebook across nine known FIT and calibration buildings gives **−14.37% total loss vs V73, −79.29% discomfort**, with E +0.78%, C +1.08%, 0 new >2/5 K crossings. Eight of nine lower loss, 146 strict room-tail comparisons worsen, 0/9 qualify. Six generated variable-arrival cases −16.42%, three stock-randomized cases −0.61%. This is research-only, not an accepted or independently verified competition version.
+
+
 ## 2026-12-26 partial room service follow-up
 
 [Partial service research](partial_service/README.md) records four frozen development variants, one exact diagnostic replay and a five-case expansion (69,984 actual simulator decisions). Continuous target trimming reduced resource use slightly but increased discomfort; the stricter two-step reserve almost never activated. Direct modeled thermal-equivalent airflow/reheat allocation generated 36 alternatives that passed existing modeled energy and comfort constraints but were rejected by the fixed 0.2% minimum predicted-gain hurdle.
