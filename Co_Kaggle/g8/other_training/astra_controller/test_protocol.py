@@ -1,0 +1,82 @@
+import json
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+import numpy as np
+from protocol import make_contract, native_observation, decode_reply, encode_action, atomic_json, response_schema, readable_clock
+from run import wait_reply
+from compare import compare
+from submit_command import publish
+
+def fixture():
+    meta={"n_continuous_action":2,"n_discrete_action":1,
+          "observation_field_names":["ahu_1_temperature","num_occupants","comfort_mode_now","bad_sensor"],
+          "observation_normalization_metadata":{"temperature":{"sample_mean":290.,"sample_std":5.},"bad":{"sample_mean":3.,"sample_std":0.}},
+          "action_normalization_metadata":{
+              "sat":{"min_native_value":285.,"max_native_value":305.,"min_normalized_value":-1.,"max_normalized_value":1.},
+              "valve":{"min_native_value":0.,"max_native_value":1.,"min_normalized_value":-1.,"max_normalized_value":1.}}}
+    pairs={"ahu_1_temperature":("ahu_1","temperature"),"bad_sensor":("zone","bad")}
+    return make_contract(meta,[("ahu_1","sat"),("ahu_1","run"),("zone","valve")],pairs,lambda x:x=="run",125.)
+
+class Tests(unittest.TestCase):
+    def test_interleaved_and_native_decoding(self):
+        c=fixture()
+        self.assertEqual(native_observation([1.,(10-125)/126.,1.,0.],c),[295.,10.,1.,None])
+        self.assertEqual(native_observation([float("nan"),0.,0.,0.],c)[0],None)
+        r={"run_id":"A","step":3,"request_id":"R","continuous_native":[295.,0.],"discrete":[1]}
+        a=decode_reply(r,c,"A",3,"R")
+        np.testing.assert_array_equal(a["continuous_action"],[0.,-1.])
+        self.assertEqual(a["continuous_action"].dtype,np.float32)
+        self.assertEqual(a["discrete_action"].dtype,np.int32)
+        self.assertEqual(encode_action(a,c),{"continuous_native":[295.,0.],"discrete":[1]})
+    def test_output_schema_and_clock(self):
+        c=fixture();c.update(run_id="A",planned_steps=8640)
+        schema=response_schema(c)
+        self.assertEqual(schema["properties"]["continuous_native"]["minItems"],2)
+        self.assertEqual(schema["properties"]["continuous_native"]["prefixItems"][0]["minimum"],285.)
+        self.assertEqual(schema["properties"]["discrete"]["maxItems"],1)
+        self.assertEqual(schema["properties"]["run_id"]["const"],"A")
+        t={"observations":[{"id":x} for x in ("hod_sin_000","hod_cos_000","dow_sin_000","dow_cos_000")]}
+        self.assertEqual(readable_clock([1.,0.,0.,1.],t),{"hour_of_day":6.,"weekday_monday_0":0})
+        self.assertEqual(readable_clock([0.,0.,0.,0.],t),{"hour_of_day":None,"weekday_monday_0":None})
+    def test_illegal_rejected(self):
+        c=fixture();good={"run_id":"A","step":3,"request_id":"R","continuous_native":[295.,0.],"discrete":[1]}
+        for k,v in [("step",2),("step",True),("run_id","B"),("request_id","old"),("continuous_native",[306.,0.]),
+                    ("continuous_native",[float("nan"),0.]),("continuous_native",[True,0.]),("continuous_native",[295.]),("continuous_native",[10**999,0.]),
+                    ("discrete",[0.]),("discrete",[2]),("discrete",[True])]:
+            with self.subTest(k=k,v=v),self.assertRaises(ValueError): decode_reply(dict(good,**{k:v}),c,"A",3,"R")
+    def test_atomic_transport_and_timeout(self):
+        with tempfile.TemporaryDirectory() as td:
+            p=Path(td)/"command.json"; record={"run_id":"A","step":0}
+            t=threading.Thread(target=lambda:atomic_json(p,record));t.start()
+            got,_=wait_reply(p,1,time.monotonic()+1);t.join();self.assertEqual(got,record)
+            with self.assertRaises(TimeoutError):wait_reply(p.with_name("absent.json"),.02,time.monotonic()+1)
+            p.write_text('{"step":0,"step":1}')
+            with self.assertRaises(ValueError):wait_reply(p,1,time.monotonic()+1)
+            with self.assertRaises(TimeoutError):wait_reply(p,1,time.monotonic()-1)
+    def test_submit_guard_no_overwrite(self):
+        c=fixture();c.update(run_id="A",planned_steps=8640)
+        with tempfile.TemporaryDirectory() as td:
+            io=Path(td);(io/"readings").mkdir();(io/"commands").mkdir()
+            atomic_json(io/"contract.json",c)
+            atomic_json(io/"readings"/"00000.json",{"run_id":"A","step":0,"request_id":"R"})
+            reply={"run_id":"A","step":0,"request_id":"R","continuous_native":[295.,.2],"discrete":[1]}
+            with self.assertRaises(ValueError):publish(io,0,dict(reply,continuous_native=[306.,.2]))
+            self.assertFalse((io/"commands"/"00000.json").exists())
+            dest=publish(io,0,reply);self.assertEqual(json.loads(dest.read_text()),reply)
+            with self.assertRaises(FileExistsError):publish(io,0,dict(reply,continuous_native=[285.,.2]))
+            self.assertEqual(json.loads(dest.read_text()),reply)
+    def test_comparison_rejects_different_horizons_and_prefix(self):
+        a={"case":"X","seed":1,"target_steps":8640,"completed_steps":8640,"reward_feedback":False,
+           "occupancy_normalization":0.,"mode":"baseline","status":"complete","fallback_actions":0,
+           "mean_weighted_energy_carbon_discomfort":[.02,.03,.01],"max_occupied_excursion_K":1.}
+        b=dict(a,mode="astra",mean_weighted_energy_carbon_discomfort=[.01,.02,.01])
+        self.assertTrue(compare(a,b)["candidate_is_better_without_increasing_any_cost"])
+        with self.assertRaises(ValueError):compare(a,dict(b,completed_steps=288))
+        a.update(target_steps=288,completed_steps=288);b.update(target_steps=288,completed_steps=288)
+        with self.assertRaises(ValueError):compare(a,b)
+        self.assertEqual(compare(a,b,True)["steps"],288)
+
+if __name__=="__main__":unittest.main()

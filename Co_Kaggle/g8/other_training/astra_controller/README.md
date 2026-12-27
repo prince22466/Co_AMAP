@@ -1,0 +1,69 @@
+# Astra vs V76: closed-loop controller research environment
+
+One 30-day public scenario, 8,640 sequential simulation steps. Each decision is one building-wide command vector (not one command per room). No fixed five-second wait. The simulator advances only after a valid command for the outstanding step.
+
+```
+Physical simulator → public V76 input interface → Astra
+         ↑                                      ↓
+         └─ valid normalized action ← strict native command validator
+                ↓
+             append-only command and outcome logs → V76 comparison
+```
+
+Astra receives the same underlying readings and static public building metadata available to V76. The bridge provides both the original normalized sensor vector and readable native units using the exact observation normalization constants; public geometry is preserved losslessly in a separate compressed NPZ rather than forcing millions of JSON characters into the model context.  Previous submitted actuator values are Astra's own actions. It sees neither V76 decisions nor hidden room occupancy nor future measurements. Default mode does **not** show loss to Astra during inference because V76's competition interface does not expose rewards; all reward components are independently logged. Optional `--reward-feedback` is a distinct research experiment only. We use the same local official evaluator normalization behavior as the published V76 runtime test; the actual building occupancy normalization constant is recorded. No Kaggle submission.
+
+## Files
+- CONTROLLER.md: instructions given to Astra, exact action types, legal ranges, physics and loss.
+- LOSS.md: exact official reward/loss equations, occupancy-weighted discomfort, tariff/carbon normalization and equipment energy drivers.
+- protocol.py: schema from simulator metadata and actuator config, native decoding and strict validator.
+- submit_command.py: model-side command validation and atomic no-overwrite publication; correct invalid JSON before submitting it to the simulator.
+- run.py: original simulator runner. `describe` creates the contract and first reading without a controller step; `baseline` runs exact frozen optimized V76; `astra` waits for one validated model command per step.
+- scoring_record.py: evaluator-only power by device, raw electricity/gas cost/carbon and per-room true average occupancy/temperature deviation. Do not expose it to Astra.
+- compare.py: matched run comparison. Reports mean energy, carbon and discomfort, total loss, worst occupied-room excursion. Rejects incompatible seeds, case, observation feedback or incomplete episodes; research prefixes must be labeled explicitly.
+- test_protocol.py: transport, input decoding, guardrails and comparison tests.
+
+## Start with environment inspection
+
+From this directory with the official pinned simulator dependencies (the organizer's starter kit Python 3.12 environment) installed, point to a complete repository checkout and frozen V76 artifact. Use current authorized compute budget for simulator runs. Default scenario is building 4 / Atlanta 5, seed 184271, the same full episode used for the V76 runtime benchmark.
+
+```sh
+python -m unittest -v test_protocol
+python run.py --mode describe --repo /path/to/Co_AMAP --out /tmp/describe --wall-minutes 2
+```
+
+`describe` runs initialization/reset only, zero controlled steps. Inspect `agent_io/contract.json` and `agent_io/readings/00000.json`. All command indices, native ranges, and observation transforms are from this simulator's metadata. Other than available labels/normalization, no hidden runtime simulator state is provided.
+
+## Full experiment (only after approving runtime/model access)
+
+Select an independent output directory for each arm. Measure actual model decision latency with a short pilot before choosing a whole-episode budget. At one second/model reply the inference portion alone is 2.4 hours; 5 seconds is 12 hours, but no such delay is enforced. At least 8,640 model decisions are needed for a direct step-by-step Astra comparison.
+
+```sh
+python run.py --mode baseline --repo /path/to/Co_AMAP --notebook '/path/to/submission-nb - Version 76.ipynb' --out /tmp/v76-baseline --wall-minutes AUTHORIZED_MINUTES
+python run.py --mode astra --model-id EXACT_VERIFIED_ASTRA_MODEL --reasoning-effort SELECTED_EFFORT --repo /path/to/Co_AMAP --out /tmp/astra-episode --wall-minutes AUTHORIZED_MINUTES --response-timeout 120
+```
+
+The V76 comparator is pinned by exact notebook SHA-256 d57a4d15f30376e8aeb1dd1f4298648ecae141ee5722d60984c283f2e2af252f, PR #313 head f880a433. Don't silently rerun a different V76.
+
+The independent live Astra agent consumes only CONTROLLER.md, LOSS.md and the model-facing `agent_io` directory. It reads `contract.json` once; every response must echo the fresh request_id as well as the run ID and step, preventing actions from being pre-submitted or reused. When `readings/00000.json` appears, it generates its decision, writes to a temporary file and uses `python submit_command.py --agent-io PATH --step 0 --response TEMPFILE`. The client validates schema and bounds before atomically creating `commands/00000.json`. This lets the model correct malformed output without advancing physics. Repeat sequentially. This is a model-agnostic IPC bridge, not an API credential or proof an Astra model backend is connected. The controller agent needs to be connected via an authenticated model runtime; record its exact model, reasoning level and actual number of generated responses. No automatic CLI relaunch or hidden model substitution. Do not give the model evaluator/trace directory or permission to look up V76 or hidden scenario state. Use an isolated model client that passes only the contract, current request and causal memory for the strongest fairness guarantee.
+
+`commands.jsonl` persists the proposed parts, native and exact normalized commands **before** dispatch. `trace.jsonl` adds observed step rewards and component losses after dispatch. Every model request and response is retained separately in `agent_io`. A missing, invalid, foreign, or timed-out model command stops the episode; no V76 or heuristic fallback. This prevents a hybrid score from being mislabeled as Astra alone. `summary.json` identifies completion, timing, normalization, loss and peak excursion. A partial run cannot be compared as a full run. If stopped, retain logs and start a fresh run; no serialized physics checkpoint or live-resume is implemented.
+
+```sh
+python compare.py /tmp/v76-baseline/summary.json /tmp/astra-episode/summary.json
+```
+
+Compare action timelines and loss components as well as mean loss, especially first arrivals, heating/cooling transitions and hours where one controller consumes energy while the other coasts. Because they follow different state trajectories, a same-timestamp command difference is not itself proof of a better action; re-test interesting choices from matched physical states in follow-up experiments. A single public development scenario does not establish hidden-set generalization.
+
+## Environment verification
+
+The final code was initialized against the actual Atlanta 5 public scenario. It produced 472 readings per step, 6 AHUs, 54 controlled rooms, 128 continuous and 7 discrete command slots, and a lossless geometry file. The actual first frame, response schema and metadata contract are in examples/atlanta5 (not future data). The initial describe-only reset succeeded with zero controller actions. Six protocol/transport/schema/comparison tests passed. A three-step physical integration check replayed exact V76 commands through the independent file bridge in bridge-test mode: all three normalized action vectors, next normalized observations, rewards and evaluator-only scoring diagnostics matched exactly; zero fallback. This is a scripted test, not Astra performance. See examples/atlanta5/review_receipt.json; the example contract uses the 3-step bridge-test run and its first actual reading. The 8,640-step experiment and real model-provider connection remain untested. No score claim.
+
+### Reproduce the tiny closed-loop engineering check
+
+```sh
+python smoke_replay.py --repo /path/to/Co_AMAP --notebook '/path/to/submission-nb - Version 76.ipynb' --out /tmp/bridge-smoke
+```
+
+This runs only three V76 baseline steps and then replays those same native commands through the independent file bridge. It requires the official simulator dependencies, a fresh output directory and permission to use local compute. The replay is explicitly `bridge-test` (maximum 12 steps) rather than `astra`; it cannot produce an eligible Astra comparison. No artificial wall-time delay. The external model client must pass only the provided instructions plus public contract, schema, geometry, readings and its own causal memory; the filesystem bridge is not a trusted security isolation boundary by itself.
+
+A separate **one-step legal midpoint-command** test used the model-side publisher, confirmed nonzero electricity and gas use plus carbon, and reconciled actual reward with all three normalized components (see nonzero_cost_receipt.json). It is deliberately an engineering test, not a policy quality result. A synthetic occupied two-room check through the official reward function confirmed D=0.08 and weighted comfort loss=0.048 (see occupied_formula_receipt.json). Reproduce with `python smoke_nonzero.py --repo /path/to/Co_AMAP --out /tmp/bridge-nonzero` and `python check_occupied_score.py` with the organizer's simulator package on PYTHONPATH.
