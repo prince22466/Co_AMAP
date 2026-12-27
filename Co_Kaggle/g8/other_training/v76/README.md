@@ -1,6 +1,8 @@
 # Version 76 — retained-tank snapshot allocation safeguard
 
-**Scope:** a correctness-only successor to V75. The existing V75 notebook, source, model and results remain unchanged.
+**Current release:** the standalone notebook now includes the behavior-preserving runtime optimization described in [runtime/FINAL_REPORT.md](runtime/FINAL_REPORT.md). In local paired physical tests it reproduced all 15,840 V76 actions, observations and rewards exactly; controller time decreased 1.83× and pooled wall time 13.0%. Hosted runtime has not been tested. The instructions below reproduce the original snapshot-only V76 comparator, not the optimized release. See the runtime report for the two-stage rebuild.
+
+**Original snapshot-only scope:** a correctness-only successor to V75. The existing V75 notebook, source, model and results remain unchanged.
 
 Parent: exact merged V75, [PR #312](https://github.com/prince22466/Co_AMAP/pull/312), commit `249d6f3feea0ed452588166f8b8885c8940e8bac`, notebook SHA-256 `e30dc71595dc5bde54393805da4ecba9bed0ff68d9117ac6be37706a25f7416b`.
 
