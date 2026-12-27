@@ -2,6 +2,10 @@
 
 **Experimental research candidate.** The standalone notebook is `../../submissions/submission-nb - Version 75.ipynb`, built deterministically from the exact cleaned V74 notebook (SHA-256 `89c2997b3088911a1808d21035c318ffdc364c519e25dbd76b76a4058df40536`). No learned weights were retrained or silently replaced, no competition submission, and no new full closed-loop score is claimed.
 
+## Latest review and speed update
+
+See [correctness and runtime review](REVIEW_SPEED.md) for two corrected faults, independent speed switches and the fresh 35-test / 1,968-action validation. A paired synthetic 16-room fixture was 1.82× faster, not a measured hosted-runtime improvement.
+
 ## Why
 
 Public leaderboard records show V67–V71 tied at 0.00956, V72 0.01128 (+17.99%), V73 0.01130 (+18.20%). This is the approximate public 33% subset, not evidence that private standings are fixed. V72's historical independent 864-step ordinary-building prefixes had worse vacancy service and discomfort despite better factual count MAE. Exact current V71/V72 known nine-day results are case-mix sensitive: three of four numerically worsen, one Singapore case improves by 6.17%; the pooled gain disappears without that case. These results motivated conservative architecture changes, not calibration on the public split.
