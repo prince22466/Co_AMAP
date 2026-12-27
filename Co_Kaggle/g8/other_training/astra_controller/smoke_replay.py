@@ -9,6 +9,7 @@ import sys
 import time
 import numpy as np
 from protocol import atomic_json
+from history import load_history
 
 HERE=Path(__file__).resolve().parent
 
@@ -52,13 +53,15 @@ def main():
                 assert len(c["actions"]["continuous"])==len(row["executed"]["continuous_native"])
                 assert len(c["actions"]["discrete"])==len(row["executed"]["discrete"])
                 response={k:reading[k] for k in ("run_id","step","request_id")}
-                atomic_json(io/"commands"/name,{**response,**row["executed"]})
+                atomic_json(io/"commands"/name,{**response,**row["executed"],"comment":f"Scripted replay verification, step {i}; not a model decision."})
             child.wait(timeout=max(1.,limit-time.monotonic()))
             if child.returncode:raise RuntimeError(f"bridge exited {child.returncode}")
         finally:
             if child.poll() is None:child.terminate();child.wait(timeout=10)
     actual=lines(after/"trace.jsonl");commands=lines(after/"commands.jsonl")
     assert len(actual)==len(commands)==3
+    history=load_history(after/"agent_io",range(3))
+    assert len(history)==3
     for i,(expected,row,sent) in enumerate(zip(baseline,actual,commands)):
         np.testing.assert_array_equal(expected["gateway_action"]["continuous_action"],row["gateway_action"]["continuous_action"])
         np.testing.assert_array_equal(expected["gateway_action"]["discrete_action"],row["gateway_action"]["discrete_action"])
@@ -69,6 +72,12 @@ def main():
         assert len(row["scoring_diagnostics"]["zones"])==54
         assert sent["submitted_normalized"]==row["gateway_action"]
         assert sent["step"]==row["step"]==i
+        logged=history[i]["transition"]
+        assert logged["applied_normalized"]==row["gateway_action"]
+        assert logged["next_readings_normalized"]==row["next_readings_normalized"]
+        assert logged["comment"]==sent["proposed"]["comment"]
+        assert history[i]["reading_before"]["readings_normalized"]==row["request"]["readings_normalized"]
+        assert "scoring_diagnostics" not in logged and "reward" not in logged
     b=json.loads((before/"summary.json").read_text());v=json.loads((after/"summary.json").read_text())
     assert b["completed_steps"]==v["completed_steps"]==3
     assert b["mean_weighted_energy_carbon_discomfort"]==v["mean_weighted_energy_carbon_discomfort"]
@@ -76,7 +85,7 @@ def main():
     receipt={"scope":"three physical steps, V76 scripted command replay, no Astra model",
              "exact_pairs":3,"observations":len(c["observations"]),"continuous":len(c["actions"]["continuous"]),
              "discrete":len(c["actions"]["discrete"]),"equal_actions_readings_rewards":True,
-             "logged_commands":len(commands),"fallback_actions":v["fallback_actions"],
+             "logged_commands":len(commands),"logged_public_transitions":len(history),"comments_preserved":True,"fallback_actions":v["fallback_actions"],
              "baseline_status":b["status"],"bridge_status":v["status"]}
     atomic_json(out/"receipt.json",receipt);print(json.dumps(receipt,indent=2))
 if __name__=="__main__":main()

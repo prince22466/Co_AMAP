@@ -12,6 +12,7 @@ import numpy as np
 from protocol import atomic_json, make_contract, native_observation, decode_reply, encode_action, jsonable, response_schema, readable_clock
 
 from scoring_record import diagnostic_record
+from history import init_history, record_history, history_pointer
 
 V76_HASH = "d57a4d15f30376e8aeb1dd1f4298648ecae141ee5722d60984c283f2e2af252f"
 
@@ -88,14 +89,15 @@ def main():
         if geometry:
             np.savez_compressed(io/"geometry.npz",**geometry)
             contract["geometry"]={"file":"geometry.npz","arrays":{k:{"shape":list(v.shape),"dtype":str(v.dtype)} for k,v in geometry.items()}}
-        contract.update(run_id=run_id, planned_steps=a.steps, reward_feedback=a.reward_feedback)
+        contract.update(run_id=run_id, planned_steps=a.steps, reward_feedback=a.reward_feedback, history_format=1)
+        init_history(io,run_id)
         atomic_json(io/"contract.json", contract)
         atomic_json(io/"response_schema.json", response_schema(contract))
         obs,_ = env.reset()
         prev_action = prev_result = None
         if a.mode=="describe":
             atomic_json(io/"readings"/"00000.json",{"run_id":run_id,"step":0,"request_id":uuid.uuid4().hex,
-                "readings_native":native_observation(obs,contract),"readings_normalized":jsonable(obs),"clock":readable_clock(obs,contract),"previous_action":None})
+                "readings_native":native_observation(obs,contract),"readings_normalized":jsonable(obs),"clock":readable_clock(obs,contract),"previous_action":None,"history":history_pointer(0)})
             status="described"
             return
         with (out/"trace.jsonl").open("x", encoding="utf-8", buffering=1) as trace, (out/"commands.jsonl").open("x", encoding="utf-8", buffering=1) as commands:
@@ -103,7 +105,7 @@ def main():
                 if time.monotonic() >= deadline: raise TimeoutError("run wall budget exhausted")
                 request_id=uuid.uuid4().hex
                 packet = {"run_id":run_id, "step":step, "request_id":request_id, "readings_native":native_observation(obs,contract), "readings_normalized":jsonable(obs), "clock":readable_clock(obs,contract),
-                          "previous_action":prev_action}
+                          "previous_action":prev_action,"history":history_pointer(step)}
                 if a.reward_feedback: packet["previous_reward_components"] = prev_result
                 name = f"{step:05d}.json"
                 response_path=io/"commands"/name
@@ -139,6 +141,9 @@ def main():
                 trace.write(json.dumps(jsonable({"step":step,"request":packet,"proposed":reply,
                     "executed":prev_action,"gateway_action":jsonable(action),"reward":prev_result,"scoring_diagnostics":diagnostic_record(info,r),"latency_seconds": latency,
                     "next_readings_normalized":jsonable(obs),"simulated_timestamp_after":str(env.current_simulation_timestamp)}),allow_nan=False)+"\n")
+                # Commit only after validated dispatch and successful evaluation. The public
+                # history contains no reward, hidden room occupancy or simulator timestamps.
+                record_history(io,contract,packet,reply,action,obs,prev_action)
                 completed += 1
                 if completed % 12 == 0:
                     atomic_json(out/"progress.json",{"completed":completed,"mean_loss":float(totals.sum()/completed)})

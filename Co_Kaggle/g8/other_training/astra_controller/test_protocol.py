@@ -9,6 +9,7 @@ from protocol import make_contract, native_observation, decode_reply, encode_act
 from run import wait_reply
 from compare import compare
 from submit_command import publish
+from history import init_history, load_history, record_history, history_pointer
 
 def fixture():
     meta={"n_continuous_action":2,"n_discrete_action":1,
@@ -41,6 +42,34 @@ class Tests(unittest.TestCase):
         t={"observations":[{"id":x} for x in ("hod_sin_000","hod_cos_000","dow_sin_000","dow_cos_000")]}
         self.assertEqual(readable_clock([1.,0.,0.,1.],t),{"hour_of_day":6.,"weekday_monday_0":0})
         self.assertEqual(readable_clock([0.,0.,0.,0.],t),{"hour_of_day":None,"weekday_monday_0":None})
+    def test_optional_comment_has_no_actuator_effect(self):
+        c=fixture()
+        r={"run_id":"A","step":3,"request_id":"R","continuous_native":[295.,0.],"discrete":[1]}
+        a=decode_reply(r,c,"A",3,"R")
+        b=decode_reply(dict(r,comment="Room below its comfort band; request modest reheat."),c,"A",3,"R")
+        for key in a:np.testing.assert_array_equal(a[key],b[key])
+        for bad in (None,42,["comment"],"x"*501):
+            with self.assertRaises(ValueError):decode_reply(dict(r,comment=bad),c,"A",3,"R")
+    def test_history_is_causal_complete_and_comment_preserved(self):
+        c=fixture();c.update(run_id="A",planned_steps=8640)
+        with tempfile.TemporaryDirectory() as td:
+            io=Path(td);(io/"readings").mkdir();init_history(io,"A")
+            request={"run_id":"A","step":0,"request_id":"R","clock":{"hour_of_day":6},
+                     "readings_native":[295.,10.,1.,None],"readings_normalized":[1.,0.,1.,0.],
+                     "history":history_pointer(0)}
+            reply={"run_id":"A","step":0,"request_id":"R","continuous_native":[295.,0.],"discrete":[1],"comment":"Hold SAT; leave reheat closed."}
+            atomic_json(io/"readings"/"00000.json",request)
+            self.assertEqual(load_history(io,[]),[])
+            with self.assertRaises(ValueError):load_history(io,[0])
+            a=decode_reply(reply,c,"A",0,"R")
+            record_history(io,c,request,reply,a,[2.,0.,1.,0.],encode_action(a,c))
+            [entry]=load_history(io,[0]);self.assertEqual(entry["reading_before"],request)
+            tr=entry["transition"];self.assertEqual(tr["comment"],reply["comment"])
+            self.assertEqual(tr["next_readings_native"][0],300.)
+            self.assertEqual(tr["applied_native"],encode_action(a,c))
+            self.assertNotIn("reward",tr);self.assertNotIn("scoring_diagnostics",tr)
+            with self.assertRaises(ValueError):load_history(io,[1])
+            with self.assertRaises(ValueError):record_history(io,c,request,reply,a,[2.,0.,1.,0.],encode_action(a,c))
     def test_illegal_rejected(self):
         c=fixture();good={"run_id":"A","step":3,"request_id":"R","continuous_native":[295.,0.],"discrete":[1]}
         for k,v in [("step",2),("step",True),("run_id","B"),("request_id","old"),("continuous_native",[306.,0.]),

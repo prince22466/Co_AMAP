@@ -87,6 +87,7 @@ def response_schema(contract):
         "properties":{"run_id":{"type":"string","const":contract["run_id"]},
             "step":{"type":"integer","minimum":0,"maximum":contract["planned_steps"]-1},
             "request_id":{"type":"string","pattern":"^[a-f0-9]{32}$"},
+            "comment":{"type":"string","maxLength":500,"description":"Optional brief decision explanation; never translated into an actuator command"},
             "continuous_native":{"type":"array","minItems":n,"maxItems":n,"items":False,
                 "prefixItems":[{"type":"number","minimum":r["min_native_value"],
                                 "maximum":r["max_native_value"]} for r in axes["continuous"]]},
@@ -171,8 +172,11 @@ def native_observation(obs, contract):
 
 
 def decode_reply(reply, contract, run_id, step, request_id):
-    if type(reply) != dict or set(reply) != {"run_id", "step", "request_id", "continuous_native", "discrete"}:
+    required = {"run_id", "step", "request_id", "continuous_native", "discrete"}
+    if type(reply) != dict or not required <= set(reply) or set(reply) - required - {"comment"}:
         raise ValueError("wrong response schema")
+    if "comment" in reply and (type(reply["comment"]) is not str or len(reply["comment"]) > 500):
+        raise ValueError("comment must be text of at most 500 characters")
     if (reply["run_id"] != run_id or type(reply["step"]) is not int or reply["step"] != step or reply["request_id"] != request_id):
         raise ValueError("stale or foreign response")
     cont, disc = reply["continuous_native"], reply["discrete"]
