@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -63,6 +65,11 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):load_history(io,[0])
             a=decode_reply(reply,c,"A",0,"R")
             record_history(io,c,request,reply,a,[2.,0.,1.,0.],encode_action(a,c))
+            # Extra evaluator fields cannot cross this public query boundary.
+            atomic_json(io/"readings"/"00000.json",dict(request,previous_reward_components={"loss":.99},scoring_diagnostics={"private":1}))
+            hpath=io/"history"/"00000.json"
+            transition=json.loads(hpath.read_text())
+            atomic_json(hpath,dict(transition,reward=.99,scoring_diagnostics={"private":1}))
             [entry]=load_history(io,[0]);self.assertEqual(entry["reading_before"],request)
             tr=entry["transition"];self.assertEqual(tr["comment"],reply["comment"])
             self.assertEqual(tr["next_readings_native"][0],300.)
@@ -90,6 +97,7 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             io=Path(td);(io/"readings").mkdir();(io/"commands").mkdir()
             atomic_json(io/"contract.json",c)
+            init_history(io,"A")
             atomic_json(io/"readings"/"00000.json",{"run_id":"A","step":0,"request_id":"R"})
             reply={"run_id":"A","step":0,"request_id":"R","continuous_native":[295.,.2],"discrete":[1]}
             with self.assertRaises(ValueError):publish(io,0,dict(reply,continuous_native=[306.,.2]))
@@ -97,6 +105,24 @@ class Tests(unittest.TestCase):
             dest=publish(io,0,reply);self.assertEqual(json.loads(dest.read_text()),reply)
             with self.assertRaises(FileExistsError):publish(io,0,dict(reply,continuous_native=[285.,.2]))
             self.assertEqual(json.loads(dest.read_text()),reply)
+            # Even an absent historical file cannot reopen an already committed step.
+            dest.unlink()
+            atomic_json(io/"history_index.json",{"run_id":"A",**history_pointer(1)})
+            with self.assertRaisesRegex(ValueError,"not the outstanding"):
+                publish(io,0,reply)
+            self.assertFalse(dest.exists())
+            # The next current request is still accepted.
+            atomic_json(io/"readings"/"00001.json",{"run_id":"A","step":1,"request_id":"S"})
+            self.assertTrue(publish(io,1,dict(reply,step=1,request_id="S")).exists())
+    def test_astra_reward_feedback_rejected_before_start(self):
+        with tempfile.TemporaryDirectory() as td:
+            out=Path(td)/"run"
+            proc=subprocess.run([sys.executable,str(Path(__file__).with_name("run.py")),"--repo",td,"--out",str(out),
+                                 "--mode","astra","--model-id","fixture","--wall-minutes","1","--reward-feedback"],
+                                capture_output=True,text=True)
+            self.assertEqual(proc.returncode,2)
+            self.assertIn("must remain loss-blind",proc.stderr)
+            self.assertFalse(out.exists())
     def test_comparison_rejects_different_horizons_and_prefix(self):
         a={"case":"X","seed":1,"target_steps":8640,"completed_steps":8640,"reward_feedback":False,
            "occupancy_normalization":0.,"mode":"baseline","status":"complete","fallback_actions":0,

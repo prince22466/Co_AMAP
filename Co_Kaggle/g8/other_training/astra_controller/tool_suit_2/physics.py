@@ -14,11 +14,18 @@ DEFAULTS = {"fan_efficiency": .9, "cooling_cop": 3.5, "min_pressure_pa": 200., "
 
 def tariffs(clock, offset=0):
     h, dow = clock["hour_of_day"], clock["weekday_monday_0"]
-    if h is None or dow is None:
+    if not (type(h) in (float, int) and math.isfinite(h) and 0 <= h < 24
+            and type(dow) is int and 0 <= dow < 7 and type(offset) is int):
         return None, None
-    h += offset/12
-    dow = (dow + math.floor(h/24)) % 7
-    hour = int(math.floor((h + 1e-6) % 24))
+    # Public clock is rounded from five-minute cyclic features. Advance the
+    # integer slot, so an hour/day boundary cannot land on the wrong tariff
+    # because of fractional-hour rounding (e.g. 05:55 + one interval).
+    slot = int(round(h * 12))
+    if abs(h * 12 - slot) > 1e-3:
+        return None, None
+    day_shift, within_day = divmod(slot + offset, 288)
+    dow = (dow + day_shift) % 7
+    hour = within_day // 12
     return float(WEEKDAY_USD_KWH[hour]) if dow < 5 else .16, float(CARBON_KG_PER_MWH[hour]/1000)
 
 

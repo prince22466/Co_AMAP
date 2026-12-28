@@ -51,6 +51,8 @@ def main():
     a = p.parse_args()
     if not 1 <= a.steps <= 8640 or not np.isfinite(a.wall_minutes) or not a.wall_minutes > 0 or not np.isfinite(a.response_timeout) or a.response_timeout <= 0: p.error("invalid steps/budget")
     if a.mode == "astra" and not a.model_id: p.error("Astra mode requires explicit --model-id; use bridge-test for scripted integration")
+    if a.mode == "astra" and a.reward_feedback:
+        p.error("Astra mode must remain loss-blind; reward feedback is non-Astra research only")
     if a.mode == "bridge-test" and a.steps > 12: p.error("bridge-test limited to 12 steps")
     root, out = a.repo.resolve(), a.out.resolve()
     data = root/"Co_Kaggle/g8/competition_material/Data"

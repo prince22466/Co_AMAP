@@ -269,7 +269,9 @@ class Adaptive:
             cumulative_radius+=radius
             support &= good
             # Estimate nominal and plausible bounds for AHU electricity, NOT gas/total score.
-            e=b.energy({**projected,"clock":s["clock"]},next_t,offset=j-1)
+            # The official evaluator bills the interval beginning at the
+            # post-action simulator timestamp (request k+j), not k+j-1.
+            e=b.energy({**projected,"clock":s["clock"]},next_t,offset=j)
             below=low_weather
             above=high_weather
             el=b.energy(below,next_t-cumulative_radius)["ahu_electric_kWh"]

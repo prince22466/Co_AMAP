@@ -7,7 +7,7 @@ This is the original **public** interface for Astra, alongside the separate [sim
 - [CONTROLLER.md](CONTROLLER.md): instructions, public readings, command schema, causal memory and goal.
 - [LOSS.md](LOSS.md): published loss formula and physical costs; actual realized loss is **not** available to the model.
 - [history.py](history.py): query last N, explicit steps, or previous same-time days from completed public agent_io history.
-- [submit_command.py](submit_command.py): validate current request ID, shape, types and bounds and publish one model-selected response atomically. No overwrites or fallback.
+- [submit_command.py](submit_command.py): validate the outstanding released step, current request ID, shape, types and bounds and publish one model-selected response atomically. No historical requests, overwrites or fallback.
 
 These two CLI scripts delegate to the canonical byte-identical original implementations in environment. The environment generates contract.json, geometry.npz, response_schema.json, readings, and append-only public history. They are runtime outputs, not fixed inputs checked into this directory. Read only the outstanding request and completed public history; evaluator traces, true room labels, actual loss, and V76 decisions stay private.
 

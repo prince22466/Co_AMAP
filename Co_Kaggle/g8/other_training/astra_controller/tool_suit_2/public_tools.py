@@ -30,6 +30,8 @@ class PublicArchive:
     def __init__(self, path, archive_step=None):
         self.path = Path(path)
         self.contract = load(self.path / "contract.json")
+        if self.contract.get("reward_feedback", False) is not False:
+            raise ValueError("tool_suit_2 requires a loss-blind public archive")
         self.run_id = self.contract["run_id"]
         index = load(self.path / "history_index.json")
         if index["run_id"] != self.run_id:

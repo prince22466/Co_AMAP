@@ -19,6 +19,12 @@ def publish(io, step, response):
     io=Path(io).resolve()
     name=f"{step:05d}.json"
     contract=json.loads((io/"contract.json").read_text())
+    index=json.loads((io/"history_index.json").read_text())
+    if (type(step) is not int or type(index["completed_steps"]) is not int
+            or index["run_id"]!=contract["run_id"]
+            or step!=index["completed_steps"]
+            or not 0<=step<contract["planned_steps"]):
+        raise ValueError("not the outstanding released request")
     request=json.loads((io/"readings"/name).read_text())
     if request["step"]!=step or request["run_id"]!=contract["run_id"]:
         raise ValueError("request does not match contract")

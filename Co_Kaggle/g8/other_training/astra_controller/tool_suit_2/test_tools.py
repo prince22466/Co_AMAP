@@ -9,7 +9,7 @@ import sys
 import os
 import numpy as np
 from public_tools import PublicArchive, Registry
-from physics import Building, RHO_CP
+from physics import Building, RHO_CP, tariffs, CARBON_KG_PER_MWH
 from adaptive import Adaptive
 from cli import clean
 
@@ -89,6 +89,26 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(self.archive.packets(10)[-1]["step"],100)
         self.assertEqual(self.archive.packets(10)[0]["step"],90)
         with self.assertRaises(ValueError):PublicArchive(self.path,126)
+        path=self.path/"contract.json"
+        path.write_text(json.dumps({**self.contract,"reward_feedback":True}))
+        with self.assertRaisesRegex(ValueError,"loss-blind"):
+            PublicArchive(self.path,100)
+
+    def test_tariff_next_scored_interval(self):
+        for hour,day,offset,price,carbon_hour in [(5.916667,0,1,.18,6),(11.916667,0,1,.20,12),
+                                               (18.916667,0,1,.16,19),(23.916667,4,1,.16,0),
+                                               (23.916667,6,1,.16,0),(5.916667,6,1,.16,6)]:
+            p,c=tariffs({"hour_of_day":hour,"weekday_monday_0":day},offset)
+            self.assertAlmostEqual(p,price)
+            self.assertAlmostEqual(c,CARBON_KG_PER_MWH[carbon_hour]/1000)
+        # 83 five-minute steps from 05:00 is 11:55. A candidate is scored
+        # at 12:00, even though its request-time price is 0.18 USD/kWh.
+        a=PublicArchive(self.path,83);b=Building(a)
+        forecast=Adaptive(b,a.packets(83)).candidate(self.registry.compile(a.current,[])["gateway_roundtrip_native"],1)
+        kwh=forecast["predicted_ahu_electric_kWh"]
+        self.assertTrue(np.isfinite(kwh) and kwh>0)
+        self.assertAlmostEqual(forecast["predicted_ahu_cost_USD"]/kwh,.20)
+        self.assertAlmostEqual(forecast["predicted_ahu_carbon_kg"]/kwh,CARBON_KG_PER_MWH[12]/1000)
 
     def test_named_delta(self):
         a=self.archive.current;name="VAV_2:supply_air_damper_percentage_command"

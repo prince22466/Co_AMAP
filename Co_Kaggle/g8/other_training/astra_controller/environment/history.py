@@ -52,10 +52,16 @@ def load_history(io,steps):
         if h["step"]!=step or r["step"]!=step or h["run_id"]!=run_id or r["run_id"]!=run_id:
             raise ValueError("history run/step mismatch")
         if h["request_id"]!=r["request_id"]:raise ValueError("history request mismatch")
-        # Strip the research-only feedback key even if enabled in the input packet;
-        # user-visible evaluator trace retains any separately approved feedback.
-        r.pop("previous_reward_components",None)
-        rows.append({"reading_before":r,"transition":h})
+        # Explicit public fields only, including when a research producer
+        # adds extra fields to a packet. The evaluator's private trace is
+        # separate and never returned here.
+        reading_fields=("run_id","step","request_id","readings_native",
+                        "readings_normalized","clock","previous_action","history")
+        transition_fields=("run_id","step","request_id","clock_before","reading_before",
+                           "applied_native","applied_normalized","comment",
+                           "next_readings_native","next_readings_normalized","clock_after")
+        rows.append({"reading_before":{k:r[k] for k in reading_fields if k in r},
+                     "transition":{k:h[k] for k in transition_fields if k in h}})
     return rows
 
 

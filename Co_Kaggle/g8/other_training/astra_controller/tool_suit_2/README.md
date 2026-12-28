@@ -64,7 +64,7 @@ From public sensors, area weights \(A_z\) and the AHU/room mappings:
 
 - Return temperature \(T_r=\sum A_zT_z/\sum A_z\); mixed air \(T_m=rT_r+(1-r)T_o\).
 - Fan electrical power \(P_f=qp(2-r)/\eta\), cooling electrical power \(P_c=\rho c_pq\max(0,T_m-T_s)/COP\).
-- Five-minute energy = W / 12,000 kWh. Electricity tariff and carbon factors use the shipped public hour/day tables, not private scorer observations. Multiplying predicted electricity by those rates gives an approximate AHU-only cost and kg carbon.
+- Five-minute energy = W / 12,000 kWh. Electricity tariff and carbon factors use the shipped public hour/day tables, not private scorer observations. Multiplying predicted electricity by those rates gives an approximate AHU-only cost and kg carbon. Candidate forecast step j is billed at the public request clock plus j five-minute slots (the next scored interval), independent of room-sensor delay. Missing/off-grid clocks return an unknown tariff rather than inventing a rate.
 
 Cooling COP 3.5, fan efficiency 0.9, damper floor 0.10, pressure floor 200 Pa, design pressure 2,000 Pa and recirculation cap 0.70 are **public simulator defaults/typical configuration priors**, not learned constants for every building. An optional `--parameters public_parameters.json` overrides only these named quantities using legitimately available building parameters. The tool reports source status for each. It cannot infer COP/fan efficiency from thermal observations alone without an independent power meter; the dashboard never presents these as identified physical quantities.
 
@@ -84,7 +84,7 @@ Source equations: bundled public simulator `smart_control/simulator/air_handler.
 
 ## Verification to date
 
-Reproduce the six synthetic/unit/CLI checks: `PYTHONDONTWRITEBYTECODE=1 python tool_suit_2/test_tools.py -v`. The tests cover the release boundary, synthetic noncontiguous room IDs and lexical wire order, float32 roundtrip and exact unchanged slots, invalid names/units/bounds/boolean/binary/quantization, missing readings, learned clipping/flow, cold start and an actual CLI invocation with no output to a command directory. Tested physical calculations with different efficiency/COP values.
+Reproduce the seven synthetic/unit/CLI checks: `PYTHONDONTWRITEBYTECODE=1 python tool_suit_2/test_tools.py -v`. The tests cover the release boundary, synthetic noncontiguous room IDs and lexical wire order, float32 roundtrip and exact unchanged slots, invalid names/units/bounds/boolean/binary/quantization, missing readings, learned clipping/flow, cold start and an actual CLI invocation with no output to a command directory. Tested physical calculations with different efficiency/COP values. After independent review, the suite rejects reward-feedback archives and verifies next-scored-interval pricing at hour/day boundaries. In the archived request 575 (Tuesday 05:55), the projected hold AHU electricity was 1.809259 kWh and the next-interval cost estimate was USD 0.325667 (0.18 USD/kWh), not the preceding 0.16 USD/kWh. This is a forecast, not measured cost.
 
 The actual experiment_1 command examples at steps **2604** and **3508** were recompiled and compared independently against the original tool_suit_1 `decode_reply` and `encode_action`: exact normalized-vector and native-roundtrip parity in both cases; VAV 7/8 mapped to 65/67 and VAV 25/27 to 45/49. Real archived 54-room/6-AHU public smoke fixture also returned a valid inspection.
 
