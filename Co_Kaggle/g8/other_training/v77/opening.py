@@ -19,7 +19,8 @@ class OpeningHistory77:
     def begin(self, dow, hod, people, measured, weather, morning):
         self.forecast = None
         valid = (dow in range(7) and np.isfinite(hod) and np.isfinite(people)
-                 and people >= 0 and np.isfinite(morning) and weather is not None
+                 and people >= 0 and np.isfinite(morning) and np.isfinite(measured).all()
+                 and abs(hod*12-round(hod*12)) < 1e-3 and weather is not None
                  and weather.shape == measured.shape and np.isfinite(weather).all())
         if not valid:
             self.__init__()  # do not bridge missing public measurements
@@ -61,7 +62,9 @@ class OpeningHistory77:
                 if -3 <= offset <= 3:
                     self.record['samples'][offset] = (err, ctx, ok, slope)
         donors = self.days[typ]
-        if not donors:
+        if not donors or (self.arrival is not None and self.record is None):
+            # Positive at midnight, mid-session start, or insufficient observed
+            # vacancy is not a first arrival. Never act on yesterday's opening.
             self.pending = False
             return
         # Median of the last three comparable openings; a real arrival
@@ -167,10 +170,9 @@ def v77_choose(current, idle, gain, memory, sigma, ret, outside,
     base_hot=hot(ref)
     # Marginal fan/chiller electrical cost, unchanged controls/fuel. Preserve
     # native range + competition AHU/room bounds; penalize added airflow.
-    elec_per_air = w_elec*(200.*peak**2*(2.-recirc)/(1000.*fan_eff*air_cp)
-                           + max(0.,mixed-supply)/cop)
-    base_kwh = native.sum() * (200.*peak**2*(2.-recirc)/(1000.*fan_eff*air_cp)
-                              + max(0.,mixed-supply)/cop) / 12.
+    kw_per_air = 200.*peak**2*(2.-recirc)/(1000.*fan_eff*air_cp) + max(0.,mixed-supply)/cop
+    elec_per_air = w_elec * kw_per_air
+    base_kwh = native.sum() * kw_per_air / 12.
     if V77_AUDIT is not None:
         V77_AUDIT('native',base_kwh,float(base_hot[:,active].max()))
     best = None
@@ -190,7 +192,7 @@ def v77_choose(current, idle, gain, memory, sigma, ret, outside,
         # hot deviation in donor/non-target rooms. No permission from vacancy.
         ch, hh = cold(t), hot(t)
         if V77_AUDIT is not None:
-            V77_AUDIT(label,base_kwh*(a.sum()/native.sum()),float(hh[:,active].max()))
+            V77_AUDIT(label,a.sum()*kw_per_air/12.,float(hh[:,active].max()))
         if (np.any(ch>base_cold+1e-8) or np.any(hh[:,~supported]>base_hot[:,~supported]+1e-8)
                 or np.any(t[:,supported] < lo)):
             continue
@@ -203,6 +205,13 @@ def v77_choose(current, idle, gain, memory, sigma, ret, outside,
     return best
 
 
+def v77_meter_weight(actor, request_slot):
+    """Use the start of the scored interval (k+1), not the request hour (k)."""
+    slot = (request_slot+1) % (7*288)
+    hour = np.array([(slot%288)//12], dtype=int)
+    return float(actor._elec_gas_weights(hour, slot//288 < 5)[0][0])
+
+
 class AdaptiveBuildingActor(AdaptiveBuildingActor):
     def reset(self):
         super().reset()
@@ -213,7 +222,9 @@ class AdaptiveBuildingActor(AdaptiveBuildingActor):
                                   continuous, discrete, flush_only=flush_only)
         h = self._v77_history
         if (h.forecast is None or flush_only or not discrete[unit['run']] or
-                self.ctx_eod_off or self.holiday_mode or not self.mpc_enabled or
+                self.ctx_eod_off or self.ctx_empty or self.holiday_mode or not self.mpc_enabled or
+                getattr(self,'_v73_planner_blocked',True) or getattr(self,'_dayrx_failed',False) or
+                not getattr(self.baseline,'_v73_complete_mapping',False) or
                 not (self.ctx_soon or self.ctx_now) or np.any(result[2]!=0.)):
             return result
         sl = self.slices.get(id(unit))
@@ -229,14 +240,14 @@ class AdaptiveBuildingActor(AdaptiveBuildingActor):
         d = np.array([(float(continuous[z['damper']])+1.)*.5 for z in unit['zones']])
         peak = math.sqrt(max(0.,5.*(float(continuous[unit['pressure']])+1.)))
         sat = 295.+10.*float(continuous[unit['supply']])
-        recirc = min(.7,(1.+float(continuous[unit['recirc']]))*.5)
+        limits = self._running_limits()
+        recirc = min(limits.max_recirc if limits else .7,(1.+float(continuous[unit['recirc']]))*.5)
         area = self.areas[id(unit)]
         ret = float(np.dot(area,current))
         supply = min(sat,recirc*ret+(1.-recirc)*outside)
         if (not np.allclose(result[0],self.AIR*peak*d,rtol=2e-6,atol=2e-6)
                 or not np.allclose(result[1],result[0]*supply,rtol=2e-6,atol=2e-6)):
             return result
-        limits = self._running_limits()
         cap = self.MAX_FLOW_M3_S
         if self.adaptive_hvac and self.hvac_id is not None:
             cap = self.hvac_id.get_ahu_max_flow(self._ahu_index(unit), emergency=False)
@@ -246,7 +257,7 @@ class AdaptiveBuildingActor(AdaptiveBuildingActor):
         choice = v77_choose(current,idle,gain,self.response.memory[sl],self.response.sigma[sl],
                             ret,outside,sat,recirc,peak,d,previous,h.forecast[:,sl],active,
                             (lo,hi),limits.min_damper if limits else .10,self.AIR,cap*self.AIR_RHO_CP,
-                            self._step_weights(self.horizon,self.ctx_now,self.ctx_soon)[0][0],
+                            v77_meter_weight(self,h.last),
                             self.FAN_EFF,self.AIR_RHO_CP,self.COOL_COP,urgency)
         if choice is None:
             return result

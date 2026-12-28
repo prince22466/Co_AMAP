@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import types
 import unittest
+from unittest import mock
 import numpy as np
 from build import build, HERE, SUBS, HASH
 
@@ -117,6 +118,67 @@ class OpeningTests(unittest.TestCase):
         self.assertIsNone(choose(idle=np.full(2,292.)))
         self.assertIsNone(choose(active=np.zeros(2,bool)))
         self.assertIsNone(choose(urgency=np.array([np.nan,.5])))
+
+
+    def test_midnight_and_short_vacancy_do_not_rephase_old_evidence(self):
+        for prior_empty in (0,1,2):
+            h=G.OpeningHistory77();run_day(h,0)
+            for k in range(prior_empty):
+                h.begin(1,k/12,0,T,W,6)
+            for k in range(prior_empty, prior_empty+4):
+                h.begin(1,k/12,1,T,W,6)
+                self.assertIsNone(h.forecast)
+                self.assertIsNone(h.record)
+                self.assertFalse(h.pending)
+            self.assertEqual(len(h.days[0]),1)
+
+    def test_off_grid_and_nonfinite_temperature_do_not_form_residuals(self):
+        for hod,meas in ((4.02,T),(4.,np.array([np.nan,296.]))):
+            h=G.OpeningHistory77();run_day(h,0)
+            h.begin(1,hod,0,meas,W,6)
+            self.assertIsNone(h.last);self.assertIsNone(h.forecast)
+            self.assertFalse(h.queue);self.assertFalse(any(h.days))
+
+    def test_weight_uses_scored_hour_across_tariff_and_day_boundaries(self):
+        a=object.__new__(G.AdaptiveBuildingActor)
+        a.tou_enabled=True;a.adaptive_hvac=False;a.num_ahus=1
+        for request,day,hour in [(71,True,6),(4*288+287,False,0),(6*288+287,True,0)]:
+            want=a._elec_gas_weights(np.array([hour]),day)[0][0]
+            self.assertEqual(G.v77_meter_weight(a,request),want)
+        self.assertNotEqual(G.v77_meter_weight(a,71),a._elec_gas_weights(np.array([5]),True)[0][0])
+
+    def test_zero_native_flow_audit_is_finite(self):
+        rows=[]
+        with mock.patch.object(G,'V77_AUDIT',lambda *row:rows.append(row)),np.errstate(divide='raise',invalid='raise'):
+            choose(min_d=0.,native_d=Z)
+        self.assertTrue(any(row[0]!='native' for row in rows))
+        self.assertTrue(all(np.isfinite(row[1:]).all() for row in rows))
+
+    def test_gateway_preserves_native_vetoes_and_custom_recirculation(self):
+        a=object.__new__(G.AdaptiveBuildingActor)
+        a._v77_history=types.SimpleNamespace(forecast=np.ones((3,2))*.5,air=None,last=71)
+        b=a.baseline=types.SimpleNamespace(comfort=(293.,297.),_v73_complete_mapping=True)
+        a.ctx_empty=a.ctx_eod_off=a.holiday_mode=a._v73_planner_blocked=a._dayrx_failed=False
+        a.mpc_enabled=a.ctx_now=a.ctx_soon=True
+        a.adaptive_hvac=False;a.hvac_id=None;a.tou_enabled=True;a.num_ahus=1
+        u={'zones':[{'damper':0},{'damper':1}],'pressure':2,'supply':3,'recirc':4,'run':0}
+        a.slices={id(u):slice(None)};a.areas={id(u):np.array([.5,.5])}
+        a.vacant_limit=2.;a.AIR=1.;a.response=types.SimpleNamespace(gain=N*.4,memory=N*.5,sigma=N*.02)
+        a._running_limits=lambda:types.SimpleNamespace(min_damper=.1,max_recirc=.9)
+        current=np.array([296.8,295.8]);idle=np.array([297.48,296.]);low=N*293.;high=N*297.
+        c=np.array([-.8,-.2,-.8,-1.,.6],np.float32);d=np.ones(1,np.int32)
+        flow=(c[:2].astype(float)+1.)*.5*np.sqrt(5*(float(c[2])+1.));r=(flow,flow*285.,Z)
+        def run():
+            return a.dispatch(u,302.,current,Z,(low-idle)/.4,low,high,c,d)
+        with mock.patch.object(G.AdaptiveBuildingActor.__bases__[0],'dispatch',return_value=r),                 mock.patch.object(G,'v77_choose',return_value=None) as chooser:
+            before=c.copy()
+            for obj,key in [(a,'_v73_planner_blocked'),(a,'ctx_empty'),(a,'_dayrx_failed'),(b,'_v73_complete_mapping')]:
+                old=getattr(obj,key);setattr(obj,key,not old)
+                self.assertIs(run(),r);self.assertFalse(chooser.called)
+                np.testing.assert_array_equal(c,before)
+                setattr(obj,key,old)
+            self.assertIs(run(),r);self.assertEqual(chooser.call_count,1)
+            self.assertAlmostEqual(chooser.call_args.args[8],.8,places=6)
 
     def test_build_rejects_wrong_base(self):
         with tempfile.TemporaryDirectory() as t:

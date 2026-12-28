@@ -24,8 +24,12 @@ def main():
     p.add_argument('--steps',type=int,default=950)
     p.add_argument('--live-first',action='store_true',help='stop at first real V77 command change on matched input')
     p.add_argument('--case',default='building_train_8/singapore_7')
+    p.add_argument('--test-storage-fault-step',type=int,default=None,
+                   help='fixture only: inject the same native storage fault latch in both callbacks at this step')
     a = p.parse_args()
     assert 1 <= a.steps <= 1200
+    if a.test_storage_fault_step is not None:
+        assert 0 <= a.test_storage_fault_step < a.steps
     io, repo, v76, v77 = (x.resolve() for x in (a.io,a.repo,a.v76,a.v77))
     contract = json.loads((io/'contract.json').read_text())
     assert not contract['reward_feedback']
@@ -55,6 +59,9 @@ def main():
             pkt = json.loads((io/'readings'/f'{step:05d}.json').read_text())
             obs = np.array(pkt['readings_normalized'],np.float32)
             expected = json.loads((io/'history'/f'{step:05d}.json').read_text())['applied_normalized']
+            if step == a.test_storage_fault_step:
+                for pol in policies:
+                    pol.storage_safety.fault_latched = True
             outputs = [None,None]
             for i in ((0,1) if step%2==0 else (1,0)):
                 t = time.perf_counter_ns()
@@ -83,7 +90,7 @@ def main():
             'menu_proxy_contrasts_not_measured':{k:{'evaluations':len(rows),
                 'mean_first_interval_dry_AHU_electric_kWh_difference':float(np.mean(rows,axis=0)[0]),
                 'mean_worst_hot_K_difference_over_three_intervals':float(np.mean(rows,axis=0)[1])}
-                for k,rows in proxy.items()},'physical_simulator_steps':0,
+                for k,rows in proxy.items()},'physical_simulator_steps':0,'fixture_storage_fault_at_request':a.test_storage_fault_step,
             'median_callback_ms':[round(float(np.median(v)),3) for v in ms],
             'mean_callback_ms':[round(float(np.mean(v)),3) for v in ms],
             'p95_callback_ms':[round(float(np.percentile(v,95)),3) for v in ms],
