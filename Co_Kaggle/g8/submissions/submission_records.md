@@ -81,4 +81,4 @@ current score is  based on 33% of the test data. The final results will be based
 | submission-nb - Version 74 | 0.00980 | [Notebook](submission-nb%20-%20Version%2074.ipynb) — V73 plus guarded vacancy/service corrections, learned rolling thermal-recovery windows and room-specific first-arrival forecasts from V72's adaptive occupancy model. On nine known development buildings, mean loss fell 14.37% vs. V73 and discomfort fell 79.29%, but energy cost (+0.78%) and carbon (+1.08%) increased, so the joint acceptance gate did not pass. |
 | submission-nb - Version 75 | error: Notebook Timeout | [Notebook](submission-nb%20-%20Version%2075.ipynb) —  |
 | submission-nb - Version 76 | 0.01015 | [Notebook](submission-nb%20-%20Version%2076.ipynb) —  |
-
+| submission-nb - Version 77 | error: notebook runtime error | [Notebook](submission-nb%20-%20Version%2077.ipynb) —  |
