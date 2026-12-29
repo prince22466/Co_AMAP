@@ -1,4 +1,18 @@
-# V80 — passive-first and equivalent-service candidate research
+# V80 — minimum-service and deadline-aware recovery candidates
+
+**Current notebook:** the exact physically evaluated combination of initial V80, minimum-service dry-cooling candidates, and deadline-aware recovery. SHA-256 `e001a3b3bd1ed6790968dd8894edc9416671a37f0231a6047ce6877ef1d47fd3`.
+
+Both new candidate families are enabled in the research submission notebook. Early recovery compares the native action with minimum room-specific cooling and one-step deferral, using an arrival deadline from available schedule and completed public opening history, with existing V77 opening correction preserved. Native emergency and equipment paths remain in place. V78 and prior submission notebooks are unchanged.
+
+On 4,109 matched Singapore 7 steps (seed 184271), mean loss was 0.005511389140 versus 0.005519148494 for V78 and 0.005518357500 for minimum-service alone. This is a 0.14% overall improvement on one development trajectory. Morning AHU electricity fell 4.60 kWh versus minimum-service; daytime electricity rose 6.05 kWh, with total 2.11 kWh lower. Aggregate discomfort fell 2.02% versus minimum-service, but first-opening worst excursion worsened from 0.492 K to 0.564 K. Not safety-qualified across buildings or an independent competition result. Keep the PR draft pending further testing.
+
+See [deadline recovery research and exact rebuild](deadline_recovery/README.md), [physical aggregate comparison](deadline_recovery/physical_comparison.json), and [shadow summary](deadline_recovery/shadow_summary.json).
+
+Rebuild the original pinned V80 with the command in the historical section, but save it as `V80-base.ipynb`; apply `python deadline_recovery/build_deadline.py --base V80-base.ipynb --output "submission-nb - Version 80.ipynb"`. The final notebook matches the exact tested hash.
+
+The remaining sections describe the **initial** V80 experiment, preserved unmodified in substance as historical context. Its statements about no physical benchmark or no measured gain apply only to that earlier version.
+
+# Historical initial V80 — passive-first and equivalent-service candidate research
 
 Base: the exact V78 notebook (SHA-256 `f3dcc04e055b4e9ba49e3c33bddb82f20c9c8d0cfa6cf4acd6643c5a349f79cd`). V79's extra scoring risk is not carried forward. The scoring functions and native comfort constraints remain V78's.
 
