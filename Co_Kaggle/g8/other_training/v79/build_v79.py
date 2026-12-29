@@ -23,6 +23,13 @@ def build(parent, overlay):
     s=s.rstrip()+'\n\n# --- V79 feedback.py ---\n'+Path(overlay).read_text().rstrip()+'\n'
     compile(s,'V79 controller','exec')
     cell['source']=s.splitlines(keepends=True)
+    titles=[c for c in nb['cells'] if c['cell_type']=='markdown' and ''.join(c['source']).startswith('# Version 78:')]
+    assert len(titles)==1
+    titles[0]['source']=[
+        '# Version 79: causal selected-action feedback\n',
+        'Experimental V78-derived controller. Adaptive dry-coil cooling residuals and bounded comfort risk.\n',
+        'The notebook is self-contained; physical closed-loop improvement is not yet established.\n',
+    ]
     # Clear stale execution outputs; preserve the actual V78 submission interface.
     for c in nb['cells']:
         if c['cell_type']=='code':

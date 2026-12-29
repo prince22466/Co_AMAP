@@ -13,6 +13,15 @@ V78's thermal-response estimator already learns from new readings, but its MPC s
 - The held-action forecast is deliberately separate from a receding-horizon planner's hypothetical continuation. We calibrate only observations under the executed/verified action history; an unexecuted alternative's outcome is never invented. Error tails are a conservative proxy for risk, not guaranteed confidence intervals or an identified causal effect for new actions.
 - `V79_FEEDBACK_ENABLED=False` disables the new behavior for ablations.
 
+## Follow-up code review (29 December)
+
+Three reproducible defects in the initial draft were corrected:
+1. A learned cold-side margin could raise the lower target above a previously coasting room's idle temperature, introducing positive heat demand. Bound the new lower target by idle and abstain if any room already requests heat.
+2. A closed reheat valve is not sufficient to classify a command as cooling; warm supply air was entering the cooling residual history. Require the selected modeled dry-coil action to be non-warming relative to idle for the entire AHU, and discard pending feedback across mixed-load or invalid safety paths.
+3. An incomplete room map could admit V79 corrections, and the ledger could learn in planner-blocked contexts. Require the complete native map and native planner guards while observing, staging, applying and confirming feedback; discard pending forecasts for a final storage fault or unresolved storage state.
+
+The three targeted regression tests fail on the original PR head and pass on the corrected overlay. These restrictions are behavior guards, not claimed optimization gains. The standalone notebook is rebuilt from the exact V78 parent, and the fixed-input parity replay is distinct from a physical closed-loop benchmark.
+
 ## Reproduction
 
 ```bash

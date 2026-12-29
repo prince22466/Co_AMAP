@@ -115,7 +115,10 @@ class V79Feedback:
             groups.append(sl)
             # Wet reheat has an independent tank transaction; never attribute
             # unmodeled water changes to a dry-coil temperature forecast.
-            valid[sl] = bool(np.all(valves[sl] == 0.))
+            # A dry coil can still be supplying warm air. Do not mix
+            # heating-response samples into this cooling-only ledger.
+            valid[sl] = bool(np.all(valves[sl] == 0.)
+                             and np.all(intercept[sl] <= air[sl]*idle[sl]+1e-10))
             start = stop
         if start != self.n or not valid.any():
             return
@@ -179,7 +182,8 @@ def _v79_begin(actor, dow, hod, temp, outdoor, people, now):
         h = getattr(actor, '_v77_history', None)
         established = h is not None and h.arrival is not None and h.slot is not None and h.slot-h.arrival >= 6
         service = bool(now and people > 0 and established and not actor.ctx_empty and not actor.ctx_eod_off
-                       and not getattr(actor, 'holiday_mode', False))
+                       and not getattr(actor, 'holiday_mode', False)
+                       and _v79_context_ok(actor))
         if outdoor is None:
             f.clear_pending()
             return
@@ -188,9 +192,15 @@ def _v79_begin(actor, dow, hod, temp, outdoor, people, now):
         actor._v79_feedback = None
 
 
+def _v79_context_ok(actor):
+    return bool(getattr(getattr(actor, 'baseline', None), '_v73_complete_mapping', False)
+                and not getattr(actor, '_v73_planner_blocked', True)
+                and not getattr(actor, '_dayrx_failed', False))
+
+
 def _v79_feedback(actor):
     f = getattr(actor, '_v79_feedback', None)
-    if not _v79_enabled() or f is None or not f.service or getattr(actor, '_v73_planner_blocked', True) or getattr(actor, '_dayrx_failed', False):
+    if not _v79_enabled() or f is None or not f.service or not _v79_context_ok(actor):
         return None
     return f
 
@@ -202,11 +212,13 @@ def _v79_tune_bands(actor, low, high, idle, real_low, real_high):
         return low, high
     active = ~((low < real_low-.5) & (high > real_high+.5))
     # Dry-coil residuals cannot support a heating or mixed-load redesign.
-    if np.any(active & (idle < low)):
+    if np.any(idle < low):
         return low, high
     actor._v79_cooling_eligible = bool(np.any(active))
     cold, hot = f.margins(0, real_high-real_low, slice(None))
-    a = np.where(active, np.maximum(low, real_low+cold), low)
+    # A cold residual is evidence against overcooling, not permission to
+    # create a positive heat demand from an originally coasting room.
+    a = np.where(active, np.maximum(low, np.minimum(idle, real_low+cold)), low)
     b = np.where(active, np.minimum(high, real_high-hot), high)
     valid = (a<=b)
     return np.where(valid,a,low),np.where(valid,b,high)
@@ -245,6 +257,14 @@ def _v79_stage(actor, baseline, current, idle, air, intercept, valves, outdoor,
     f = getattr(actor,'_v79_feedback',None)
     if not _v79_enabled() or f is None or not f.service or outdoor is None:
         return
+    if not _v79_context_ok(actor):
+        f.clear_pending()
+        return
+    if not getattr(actor, '_v79_cooling_eligible', False):
+        # A noncooling decision is not a training example. Invalidate
+        # pending held horizons as well; do not bridge mixed-load periods.
+        f.clear_pending()
+        return
     try:
         f.stage(actor,baseline,current,idle,air,intercept,valves,outdoor,people,continuous,discrete)
     except (ValueError,TypeError,AttributeError,IndexError,ArithmeticError,MemoryError):
@@ -266,7 +286,11 @@ class TransferPolicy(TransferPolicy):
         f = getattr(self.actor,'_v79_feedback',None)
         if _v79_enabled() and f is not None:
             try:
-                if getattr(self.actor,'_v79_called',False):
+                safety = getattr(self, 'storage_safety', None)
+                if (getattr(self.actor,'_v79_called',False)
+                        and _v79_context_ok(self.actor)
+                        and not getattr(safety, 'fault_latched', False)
+                        and not getattr(safety, 'outstanding_unverified', False)):
                     f.confirm(self.baseline,result)
                 else:
                     f.clear_pending()
