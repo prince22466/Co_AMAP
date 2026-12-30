@@ -46,10 +46,43 @@ surrogate diagnostics; they do not represent legal simulator commands.
   and deadline guards in historical scripts are intentionally preserved;
   any new run needs a fresh reviewed configuration and budget.
 - `private_archive_checksums.json`: fingerprints of complete privately
-  retained research archives. Raw readings, per-room hidden labels,
-  detailed per-step command/loss arrays and full evaluator traces are
+  retained research archives. Raw readings, per-room hidden labels and full evaluator traces are
   **not** contained in this public PR. The user has the full private
   archives separately.
 
 No new simulation, notebook, policy change, Kaggle submission or merge
 was performed for this archival update.
+
+## Detailed command and loss archives (approved public export)
+
+The approved export contains all 372 round-one and 284 round-two measured
+three-day trajectories. It includes no raw sensor readings, per-room occupancy
+labels, or evaluator state. The original compressed NPZ files are stored as
+ordered byte shards under `round1/data/` and `round2/data/` to make transfer
+reliable. All shards and the reassembled archives are SHA-256 verified using
+`archive_manifest.json`.
+
+Reassemble using standard-library Python:
+
+```sh
+python restore_trajectory_archives.py --output-dir restored
+```
+
+Open the results using NumPy:
+
+```python
+import numpy as np
+for name in ("all_trajectories.npz", "round2_trajectories.npz"):
+    with np.load(f"restored/{name}", allow_pickle=False) as d:
+        print(name, d["continuous_action"].shape, d["discrete_action"].shape)
+        losses = d["loss_components"][:, :, 0].mean(axis=1)
+        i = losses.argmin()
+        print(d["ids"][i], losses[i])
+```
+
+Arrays: each trajectory has 864 scored five-minute steps, 71 continuous
+normalized commands, 4 binary commands and 7 measured loss/energy/peak
+columns (`loss_component_names` gives column order). The reference action
+arrays and scored timestamp vector are included. The existing per-round CSV
+receipts identify each trajectory and its command SHA-256. These are historical
+measurements, not a causal or generalizable controller policy.
