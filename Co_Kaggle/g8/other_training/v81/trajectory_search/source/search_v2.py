@@ -1,0 +1,269 @@
+"""Retrospective three-day command optimization. All trajectories replay real simulator.
+Public-log algorithms use prior *recorded* future public samples, NOT live private data.
+Oracle mode explicitly uses offline evaluator occupancy as an engineering upper-bound,
+never claims deployability. Search ranking uses actual simulated loss."""
+import argparse,collections,hashlib,json,math,os,random,sys,time,traceback
+from pathlib import Path
+import numpy as np
+p=argparse.ArgumentParser()
+p.add_argument('--params',required=True);p.add_argument('--out',required=True);p.add_argument('--deadline',type=float,required=True)
+p.add_argument('--max-parallel',type=int,default=6);p.add_argument('--steps',type=int,default=864)
+a=p.parse_args();root=Path(__file__).resolve().parent.parent;out=Path(a.out).resolve();out.mkdir(exist_ok=True,parents=True)
+inv=json.load(open(root/'trajectory_search/compute.json'))
+assert inv['date']=='2026-12-30' and inv['resources'][0]['hostname']==__import__('socket').gethostname() and inv['resources'][0]['enabled'] and a.max_parallel<=inv['max_parallel']
+assert time.time()<a.deadline<=__import__('datetime').datetime.fromisoformat(inv['absolute_deadline_utc']).timestamp()
+params=json.load(open(a.params));assert len({x['id'] for x in params})==len(params)
+repo=root/'repo';data=repo/'Co_Kaggle/g8/competition_material/Data'
+base=[json.loads(l)for l in (root/'delayed/results/baseline.jsonl').open()][:a.steps+3]
+ometa=json.load(open(root/'delayed/meta.json'))
+rmeta=json.load(open(root/'occupancy_return/episodes/singapore7/receipt.json'))
+C=np.array([v['action']['continuous_action'] for v in base],np.float32)
+D=np.array([v['action']['discrete_action'] for v in base],np.int32)
+O=np.array([v['public_obs']for v in base],np.float32)
+T=295.+5.*O[:,ometa['zone_temp_indices']].astype(float)
+# Sensor is delayed two callbacks. Reconstruct previous public record exactly.
+post=T[2:a.steps+2];pre=T[1:a.steps+1]
+assert np.max(np.abs(post-np.array([v['room_temp']for v in base[:a.steps]])))<1e-4
+R=T.shape[1];names=sorted('room_'+str(i+1) for i in range(R))
+ai=np.array([ometa['zone_action_indices'][n.upper().replace('ROOM','VAV')]['supply_air_damper_percentage_command'] for n in names])
+vi=ai+1
+groups=[np.array([names.index(n) for n in members]) for members in ometa['ahu_zone_assignments'].values()]
+ahi=np.zeros(R,int)
+for j,ix in enumerate(groups):ahi[ix]=j
+order=np.array([rmeta['room_names'].index(n)for n in names])
+X=np.load(root/'occupancy_return/episodes/singapore7/public_X.npy',mmap_mode='r')[:a.steps][:,order]
+pr=np.load(root/'occupancy_return/episodes/singapore7/public_predictions.npy',mmap_mode='r')[:a.steps][:,order]
+gains=X[:,:,rmeta['room_features'].index('gain_K_per_kW')].astype(float)
+areas=X[0,:,rmeta['room_features'].index('area_cells')].astype(float)
+areas=np.where(np.isfinite(areas)&(areas>0),areas,1.)
+gain_med=np.nanmedian(np.where(gains>0,gains,np.nan),axis=0)
+gain_med=np.where(np.isfinite(gain_med),gain_med,.4)
+gains=np.where(np.isfinite(gains)&(gains>0),gains,gain_med)
+gains=np.clip(gains,.05,2.0)
+air_const=rmeta['thermal_constants']['AIR'];rho_cp=rmeta['thermal_constants']['AIR_RHO_CP'];COP=3.5;FAN_EFF=.9
+# Actual weather observation fields are physical K in the gateway.
+outdoor=O[:a.steps,[184,199,214]].astype(float)
+outdoor=np.where(outdoor>200,outdoor,295+10*outdoor)
+baseflow=np.maximum(.1,(C[:a.steps,ai].astype(float)+1)/2)*air_const * np.sqrt(np.maximum(1.,5.*(C[:a.steps,[1,4,7]].astype(float)+1)))[:,ahi]*D[:a.steps,:3][:,ahi]
+basemix=np.zeros((a.steps,3))
+for j,ix in enumerate(groups):
+ rc=np.minimum(.7,(C[:a.steps,2+3*j].astype(float)+1)/2)
+ ret=(pre[:,ix]*areas[ix]).sum(1)/areas[ix].sum()
+ basemix[:,j]=rc*ret+(1-rc)*outdoor[:,j]
+basesat=np.minimum(295+10*C[:a.steps,[0,3,6]].astype(float),basemix)[:,ahi]
+Bocc=np.asarray([v['room_occ']for v in base[:a.steps]])>0
+head=O[:a.steps,282];schedule=O[:a.steps,280]>.5
+# Date/time are from request, baseline timestamp is next interval's timestamp.
+from datetime import datetime,timedelta
+clock=[datetime.fromisoformat(v['timestamp'])-timedelta(minutes=5) for v in base[:a.steps]]
+slot=np.array([t.hour*12+t.minute//5 for t in clock])
+day=np.array([t.weekday() for t in clock])
+weekday=(day<5)
+# Recorded V72 probabilities only. Future public predictions in earlier tests
+# can be consulted by a retrospective plan, not an actual deployed controller.
+pv=pr[:,:,rmeta['prediction_features'].index('p_vacant_action')]
+pp=pr[:,:,rmeta['prediction_features'].index('present_p0')]
+p0=np.where(np.isfinite(pv),pv,pp)
+p0=np.where(np.isfinite(p0),p0,0.)
+# Reference per-room public inference features for adaptive experimental masks.
+p0=np.clip(p0,0,1)
+
+os.chdir(data);sys.path[:0]=[str(data),str(repo)]
+from Co_Kaggle.g8.rl.common.simulator import validate_action,weighted_losses
+from smart_buildings.evaluate import load_hybrid_environment,create_building_meta_data
+cfg=data/'smart_buildings/training_scenarios/building_train_8/singapore_7/config.gin'
+random.seed(184271);np.random.seed(184271)
+env=load_hybrid_environment(cfg);env.metrics_path=None;env._occupancy_normalization_constant=125.
+meta=create_building_meta_data(env,cfg.parent);spec=env.action_spec();obs0,_=env.reset()
+# Get physical constants from the configured simulator contract; never access
+# its hidden mutable state inside controller. Confirm stock values via source.
+def action(c,d):return validate_action({'continuous_action':np.asarray(c,np.float32),'discrete_action':np.asarray(d,np.int32)},spec)
+def native(i):return action(C[i].copy(),D[i].copy())
+def idle(i):
+ c=C[i].copy();d=D[i].copy();d[:]=0;c[ai]=-1;c[vi]=-1;c[0:9]=np.tile(np.array([1.,-1.,1.],np.float32),3);return c,d
+def actual_flow_sat(c,d,state,weather):
+ peak=np.sqrt(np.maximum(1,5*(1+c[[1,4,7]].astype(float))))
+ flow=air_const*peak[ahi]*np.maximum(.1,(1+c[ai].astype(float))*.5)*d[:3][ahi]
+ sat=np.zeros(3)
+ for j,ix in enumerate(groups):
+  rc=np.clip((1+c[2+3*j])/2,0,.7);ret=np.dot(areas[ix],state[ix])/areas[ix].sum()
+  sat[j]=min(295+10*c[3*j],rc*ret+(1-rc)*weather[j])
+ return flow,sat[ahi]
+def simple(z):return {k:v.tolist()for k,v in z.items()}
+def atomic(path,x):
+ tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(x,allow_nan=False));tmp.replace(path)
+
+class Policy:
+ def __init__(self,z):
+  self.z=z;self.mode=z['mode'];self.slow=np.zeros(R);self.prev=None;self.last_delta=np.zeros(R);self.pred=np.zeros(R)
+  self.g=np.clip(gains*z.get('gain',1.),.04,3.)
+  self.free=post*(1+self.g*baseflow)-self.g*baseflow*basesat
+  self.target=None
+  if self.mode not in ('target','oracle','public','schedule','trajectory'):return
+  # Candidate schedules may be defined by offline per-room occupancy oracle,
+  # public score-derived probabilities, or public fixed time blocks.
+  if self.mode=='oracle':
+   occupied=Bocc.copy()
+  elif self.mode=='public':
+   occupied=(p0<z.get('threshold',.8))&((schedule|(head>0))[:,None])
+  elif self.mode=='schedule':
+   # direct search over per-room known schedules (no evaluator-label input)
+   intervals=np.asarray(z['intervals'],int) # [day index, room, start,last)
+   occupied=np.zeros((a.steps,R),bool)
+   for dd in range(2):
+    ix=(day==dd) # Mon/Tue
+    occupied[ix]=((slot[ix,None]>=intervals[dd,None,:,0])&(slot[ix,None]<intervals[dd,None,:,1]))
+   occupied|=((day==2)&(slot>=72))[:,None]
+  elif self.mode=='trajectory':
+   pass
+  else:
+   occupied=np.ones((a.steps,R),bool)
+  if self.mode!='trajectory':
+   # Readiness lookahead over recorded trajectory. Retrospective only.
+   lead=int(z.get('lead',3));soon=occupied.copy()
+   for k in range(1,lead+1):soon[:-k]|=occupied[k:]
+   self.occupied=occupied;self.soon=soon
+  if self.mode=='trajectory':
+   self.target=np.asarray(z['target'],float);assert self.target.shape==(a.steps,R)
+ def __call__(self,i,o):
+  z=self.z;mode=self.mode
+  if mode=='baseline':return native(i)
+  if mode=='adjust':
+   c=C[i].copy();d=D[i].copy()
+   if d[:3].any():
+    k=z.get('scale',1.);shift=z.get('sat',0.)
+    old=(1+c[ai].astype(float))*.5
+    new_sat=np.clip(295+10*c[[0,3,6]].astype(float)+shift,285,305)
+    if z.get('equivalent'):
+     # Preserve reference sensible cooling, using public temperature history.
+     ratio=np.maximum(.25,pre[i]-basesat[i])/np.maximum(.25,pre[i]-new_sat[ahi])
+    else:ratio=1.
+    damper=np.clip(old*k*ratio,.1,1.)
+    c[ai]=np.where(d[:3][ahi]>0,2*damper-1,c[ai]);c[[0,3,6]]=np.where(d[:3]>0,(new_sat-295)/10,c[[0,3,6]])
+   return action(c,d)
+  # Delay compensation via the previously issued action; all public sensors
+  # are sampled before the prior solve. The *baseline* future readings are
+  # known offline but candidate future readings never leak into this step.
+  obs=295+5*np.asarray(o,float)[ometa['zone_temp_indices']]
+  delta=obs-T[i]
+  self.slow=(1-z.get('slow_rate',.04))*self.slow+z.get('slow_rate',.04)*delta
+  alpha=z.get('alpha',.65);sloww=z.get('slow_weight',.30)
+  if i and self.prev is not None:
+   c0,d0=self.prev
+   flow,sat=actual_flow_sat(c0,d0,obs,outdoor[i-1])
+   adj=alpha*delta+sloww*self.slow
+   current=(self.free[i-1]+adj+self.g[i-1]*flow*sat)/(1+self.g[i-1]*flow)
+  else:current=pre[i]+delta
+  diff=np.clip(current-pre[i],-10,10)
+  free=self.free[i]+alpha*diff+sloww*self.slow
+  margin=z.get('margin',.06);vac=z.get('vac',2.0)
+  if mode=='trajectory':
+   target=self.target[i]
+  elif mode=='target':
+   target=np.minimum(post[i]+z.get('offset',0.),297.-margin)
+   # Outside actual scheduled/service periods leave native off and preserve
+   # the existing pre-opening timing unless explicitly enabled.
+   if not (D[i,:3].any() or schedule[i]):
+    self.prev=(C[i].copy(),D[i].copy());return native(i)
+  else:
+   target=np.where(self.soon[i],297.-margin,297.+vac)
+   if mode=='public' and not schedule[i] and not D[i,:3].any() and not self.soon[i].any():
+    self.prev=(C[i].copy(),D[i].copy());return native(i)
+  # When all rooms are vacant and no re-entry is near, there is no reason to
+  # maintain a comfort band. Explicitly turn the AHU off unless floor
+  # temperature safety is breached. All experiments use simulator only.
+  c,d=idle(i)
+  for j,ix in enumerate(groups):
+   f=free[ix];g=self.g[i,ix];cur=current[ix];tar=target[ix]
+   if not np.all(np.isfinite(f)):raise ValueError('bad thermal state')
+   if mode!='target' and mode!='trajectory' and not self.soon[i,ix].any() and not z.get('vac_maintain',False):
+    continue
+   if mode=='target' and not D[i,j] and not z.get('allow_opening',False):
+    continue
+   if np.all(f<=tar) and not z.get('force_on',False):
+    continue
+   ret=float(np.dot(cur,areas[ix])/areas[ix].sum());outside=float(outdoor[i,j])
+   rc=.7 if outside>=ret else z.get('cool_rc',0.)
+   mix=rc*ret+(1-rc)*outside
+   # Coherent AHU-wide alternatives. Hold native SAT or optimize over legal
+   # supply grid; pressure is minimal for required room flows.
+   sats=np.arange(285.,295.01,z.get('sat_step',1.)) if z.get('sat_opt',True) else np.array([295+10*C[i,3*j]])
+   if z.get('fixed_sat') is not None:sats=np.array([z['fixed_sat']])
+   sup=np.minimum(sats,mix);den=g[None,:]*(tar[None,:]-sup[:,None])
+   need=np.maximum(0,(f-tar)[None,:])/np.maximum(.1,den)
+   # If supply is not cool enough to meet target, mark high flow demand.
+   need=np.where((f>tar)[None,:]&(den<=.1),100.,need)
+   peak=np.clip(np.max(need,axis=1)/air_const,1.,np.sqrt(10.))
+   flow=np.maximum(air_const*peak[:,None]*.1,np.minimum(air_const*peak[:,None],need))
+   tx=(f[None,:]+g[None,:]*flow*sup[:,None])/(1+g[None,:]*flow)
+   fan=flow.sum(1)*200./(1000.*FAN_EFF*rho_cp)*peak**2*(2-rc)
+   chill=flow.sum(1)*np.maximum(0,mix-sup)/COP
+   # Temperature error penalty in modeled kW units, not evaluator labels.
+   penalty=z.get('penalty',80.)*(np.maximum(0,tx-tar).sum(1)+np.maximum(0,294.05-tx).sum(1))
+   k=int(np.argmin(fan+chill+penalty))
+   if z.get('pressure_floor',None) is not None:
+    pass
+   c[3*j]=(sats[k]-295)/10;c[3*j+1]=peak[k]**2/5.-1;c[3*j+2]=2*rc-1
+   c[ai[ix]]=2*flow[k]/(air_const*peak[k])-1
+   d[j]=1
+  c=np.clip(c,-1,1);self.prev=(c.copy(),d.copy())
+  return action(c,d)
+
+def trial(z):
+ # Each process forked from the same pristine initialized simulator snapshot.
+ t0=time.monotonic();pdir=out/z['id'];pdir.mkdir(exist_ok=False)
+ atomic(pdir/'params.json',z)
+ pol=Policy(z);obs=obs0.copy();tot=np.zeros(4);peak=0.;peak_ref=0.;daily=collections.defaultdict(lambda:np.zeros(6))
+ same=0;bad=0;fan=chill=0.;n=0;status='complete'
+ try:
+  with (pdir/'trace.jsonl').open('w',buffering=1) as f:
+   for i in range(a.steps):
+    if time.time()>a.deadline-25:status='deadline_prefix';break
+    u=pol(i,obs);newobs,rew,done,trunc,_=env.step(u)
+    info,r=env.get_reward_info_and_response()
+    v=weighted_losses(r.normalized_productivity_regret,r.normalized_energy_cost,r.normalized_carbon_emission,env.reward_function.weights)
+    zones=[info.zone_reward_infos[k]for k in sorted(info.zone_reward_infos)]
+    room_occ=[float(q.average_occupancy)for q in zones]
+    temp=[float(q.zone_air_temperature)for q in zones]
+    timestamp=str(env.current_simulation_timestamp);assert timestamp==base[i]['timestamp'] and room_occ==base[i]['room_occ']
+    pk=max([max(0.,q.heating_setpoint_temperature-q.zone_air_temperature,q.zone_air_temperature-q.cooling_setpoint_temperature)for q in zones if q.average_occupancy>0]or[0.])
+    ff=sum(float(v.blower_electrical_energy_rate)for v in info.air_handler_reward_infos.values())/12000.
+    cc=sum(abs(float(v.air_conditioning_electrical_energy_rate))for v in info.air_handler_reward_infos.values())/12000.
+    rec={'step':i,'timestamp':timestamp,'total':-float(rew),'energy':float(v['energy']),'carbon':float(v['carbon']),'comfort':float(v['comfort']),
+        'peak_K':float(pk),'fan_kWh':ff,'chiller_kWh':cc,'room_temp':temp,'action':simple(u),'public_obs':np.asarray(obs,np.float32).tolist()}
+    if not np.isfinite(rec['total']):raise ValueError('nonfinite reward')
+    if z['mode']=='baseline':
+     assert rec['action']==base[i]['action'] and abs(rec["total"]-base[i]["total"])<2e-5, (i,rec['total'],base[i]['total'])
+    same+=rec['action']==base[i]['action'];peak=max(peak,pk);fan+=ff;chill+=cc
+    tot+=np.array([rec[k]for k in ('total','energy','carbon','comfort')]);n+=1
+    daily[timestamp[:10]]+=np.array([1,rec['total'],rec['energy'],rec['carbon'],rec['comfort'],0.])
+    daily[timestamp[:10]][5]=max(daily[timestamp[:10]][5],pk)
+    f.write(json.dumps(rec,separators=(',',':'),allow_nan=False)+'\n')
+    obs=newobs
+    if done or trunc:assert i+1==a.steps
+ except BaseException:
+  status='error';(pdir/'error.txt').write_text(traceback.format_exc())
+ finally:
+  result={'id':z['id'],'mode':z['mode'],'status':status,'steps':n,'mean_loss':float(tot[0]/max(1,n)),'mean_energy':float(tot[1]/max(1,n)),'mean_carbon':float(tot[2]/max(1,n)),'mean_comfort':float(tot[3]/max(1,n)),
+          'peak_K':peak,'fan_kWh':fan,'chiller_kWh':chill,'same_reference_commands':int(same),'seconds':time.monotonic()-t0,'daily':{k:v.tolist() for k,v in daily.items()},'params':z,'seed':184271}
+  atomic(pdir/'summary.json',result)
+  print(json.dumps({k:v for k,v in result.items() if k not in ('daily','params')}),flush=True)
+  os._exit(0 if status=='complete' else 1)
+
+# Parent never advances its pristine simulator. Fork children at most inventory
+# width; each generates independent complete physical trajectory. Do not fork
+# new trials too close to the agreed deadline.
+running={};completed=[]
+for z in params:
+ if time.time()>a.deadline-90:break
+ if (out/z['id']).exists():continue
+ while len(running)>=a.max_parallel:
+  pid,status=os.wait();completed.append((running.pop(pid),status))
+  if time.time()>a.deadline-90:break
+ if time.time()>a.deadline-90:break
+ pid=os.fork()
+ if pid==0:trial(z)
+ running[pid]=z['id']
+while running:
+ pid,status=os.wait();completed.append((running.pop(pid),status))
+atomic(out/'batch_receipt.json',{'completed':completed,'requested':len(params),'deadline':a.deadline})
