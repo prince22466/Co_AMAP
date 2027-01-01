@@ -82,3 +82,7 @@ current score is  based on 33% of the test data. The final results will be based
 | submission-nb - Version 75 | error: Notebook Timeout | [Notebook](submission-nb%20-%20Version%2075.ipynb) —  |
 | submission-nb - Version 76 | 0.01015 | [Notebook](submission-nb%20-%20Version%2076.ipynb) —  |
 | submission-nb - Version 77 | error: notebook runtime error | [Notebook](submission-nb%20-%20Version%2077.ipynb) —  |
+| submission-nb - Version 78 | 0.01008 | [Notebook](submission-nb%20-%20Version%2078.ipynb) —  |
+| submission-nb - Version 79 | 0.01011 | [Notebook](submission-nb%20-%20Version%2079.ipynb) —  |
+| submission-nb - Version 80 | 0.01007 | [Notebook](submission-nb%20-%20Version%2080.ipynb) —  |
+| submission-nb - Version 81 | error: notebook runtime error | [Notebook](submission-nb%20-%20Version%2081.ipynb) —  |
