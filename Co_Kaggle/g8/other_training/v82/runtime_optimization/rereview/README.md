@@ -1,0 +1,10 @@
+# V82 defensive runtime re-review
+
+Previous promoted executable: commit 32d83230a4a83aa3fd3ec81fa6e85676faf536c2, 13,613 exact physical decisions/loss components. This review found and reproduced a nonfinite dual certificate incorrectly accepted by the optional network gate. The change rejects wrong dimensions, nonfinite primal/dual/reduced costs and nonintegral solutions before accepting a certificate. A nonfinite occupancy LP objective abstains before either solver; optional thread-pool setup exceptions no longer abort startup. The normal finite, integral, certified path retains the same objective and policy.
+
+Re-ran all ten runtime unit tests and five additional package-level fault-injection tests. The valid 45-room network solve returned exactly the same counts and margins as the previous package. NaN/Inf, malformed and fractional certificates were rejected; invalid objectives abstained before solvers; injected absence of Numba and a thread-pool runtime failure loaded the notebook, executed original HiGHS fallback and successfully evaluated the frozen heat model. The guard candidate and final notebook have identical executable cells. Both notebook builds repeat byte-identically, compile and contain one server entry point. The previous physical test receipts remain unchanged: no claim of a new full physical run after these guards, nor a hosted Kaggle pass.
+
+Reproduce the exact published notebook with the previous promoted notebook:
+    python apply_guards.py --base /path/to/previous-promoted-v82.ipynb --out reviewed-v82.ipynb
+
+Source snapshots document the three changed blocks; the original benchmark rebuild and its historical receipt remain intact. To reproduce the package-level tests, place final_network.ipynb (previous experimental package) one directory above this test script, and runtime_guard_candidate.ipynb (new candidate, executable identical to reviewed-v82) in this directory. The pinned simulator repository is expected at the original lab parent path for its trusted notebook loader; no simulator rollout is invoked by these tests. No raw target readings, labels, or per-step logs are included.
