@@ -97,6 +97,34 @@ with lock.open('w')as lf:
    if allrows:
     best=min(allrows,key=lambda q:q[0]['mean_losses']['total']);name='actual_best_stack'
     if name not in names:(conf/(name+'.json')).write_text(json.dumps(best[0]['tuning'],indent=2));names.insert(0,name)
+ if a.stage in ('ranker_full','raw_heat_stack'):
+  # Long initial queue may stop at its stage cutoff; preserve the most
+  # promising unevaluated learned suggestions rather than silently dropping
+  # them. All are still actual matched stock simulations.
+  if (R/'teacher_configs.json').is_file():
+   extra=json.loads((R/'teacher_configs.json').read_text())
+   missing=[]
+   for n,cfg in extra.items():
+    f=R/'runs'/'full_initial'/n/'summary.json'
+    done0=json.loads(f.read_text())if f.is_file()else {}
+    if done0.get('status')=='complete' and done0.get('steps')==4109:continue
+    nn='deferred_'+n
+    if nn not in names:
+     (conf/(nn+'.json')).write_text(json.dumps(cfg,indent=2));missing.append(nn)
+   names=missing+names
+  if a.stage=='ranker_full':
+   direct=[]
+   for mode in ('opening_direct85','opening_direct65','opening_delay','closing_direct'):
+    n='direct_'+mode
+    if n not in names:
+     (conf/(n+'.json')).write_text(json.dumps(dict(branch=dict(fixed=mode)),indent=2));direct.append(n)
+   names=direct+names
+ if a.stage=='ranker_full':
+  for model in ('fit_week1_tree.json','fit_all_tree.json'):
+   if (R/'branch_model'/model).is_file():
+    n='leaf_ranker_'+model.split('.')[0]
+    if n not in names:
+     (conf/(n+'.json')).write_text(json.dumps(dict(branch=dict(model='branch_model/'+model,min_gain=.00005,cooldown=36)),indent=2));names.insert(0,n)
  q=[];finished={};active={}
  for n in names:
   path=dest/n

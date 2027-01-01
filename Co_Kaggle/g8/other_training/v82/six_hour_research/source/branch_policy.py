@@ -16,6 +16,16 @@ MOTIFS={
  'local':(.70,.80,0.,0.,False),
  'off':(.35,.35,0.,0.,True),
  'equiv':(0.,0.,4.,0.,False),
+ 'opening_direct85':(.5,.4,0.,0.,False),
+ 'opening_direct65':(.6,.65,0.,0.,False),
+ 'opening_delay':(.5,.5,0.,0.,True),
+ 'closing_direct':(.25,1.2,0.,0.,False),
+ 'ranked_light':(.5,.2,0.,0.,False),
+ 'ranked_medium':(.5,.3,0.,0.,False),
+ 'ranked_warm':(.5,.3,0.,0.,False),
+ 'ranked_single':(.5,.3,0.,0.,False),
+ 'ranked_risk':(.5,.4,0.,0.,False),
+ 'ranked_reserve':(.5,.25,0.,0.,False),
 }
 
 def _features(a,u,out,x,F,g,sig,p,m,air,T0,S0,low,high):
@@ -44,6 +54,10 @@ def _features(a,u,out,x,F,g,sig,p,m,air,T0,S0,low,high):
         float(np.mean((T0-hi)/width)),float(np.max((T0-hi)/width)),
         float((hi-S0)/width),float(np.mean((high>hi+.5))),
         float(np.mean(np.maximum(0,F-hi)/np.maximum(g,1e-6))/a.AIR/max(1.,hi-S0)),float(n/a.total_zones)]
+    if globals().get('BRANCH_RICH_FEATURES',False):
+        prev=float(getattr(a,'_v72_prev_people',a.ctx_people));prev=prev if np.isfinite(prev) else a.ctx_people
+        potential=np.maximum(0.,air-a.AIR*.10)*(1-p)
+        values += [(a.ctx_people-prev)/max(1,a.total_zones),float(np.mean(x>hi-.08)),float(np.mean(F>hi+.08)),float(np.max(potential)),float(np.sum(potential)/max(1.e-9,air.sum())),float(np.mean((x>hi-.08)&(p<.15))),float(np.min((T0-hi)/width))]
     return np.asarray(values,float)
 
 def context(a,u,out,x,demand,lower,low,high,c,d,base,flush):
@@ -80,6 +94,90 @@ def candidate(a,u,out,x,lower,low,high,c,d,base,z,mode):
     threshold,slack,sat_add,reserve,off=MOTIFS[mode]
     F,g,m,sig,p,air,ret,r0,s0,pk0,S0,T0=(z[k]for k in ('F','g','m','sig','p','air','ret','r0','s0','pk0','S0','T0'))
     lo,hi=a.baseline.comfort;cap=z['cap'];n=len(x);rmax=z['rmax'];pmin=z['pmin'];dmin=z['dmin']
+    # Direct, bounded counterfactual service changes complement the proxy-
+    # selected motifs. Their value MUST be established by actual same-state
+    # continuation loss, not by the model's optimistic savings. The ranker
+    # may reject them entirely.
+    cold=min(285.,rmax*ret+(1-rmax)*out)
+    if mode.startswith('opening_direct') or mode=='opening_delay' or mode=='closing_direct':
+        opening=a.ctx_hod<a.baseline.morning+.9
+        if mode.startswith('opening') and not opening:return None
+        if mode=='closing_direct' and getattr(a,'_r3_phase',None)!='close':return None
+        N=max(0,int(round((a.baseline.morning-a.ctx_hod)*12)))
+        if mode=='opening_delay':
+            if a.ctx_now or N<2:return None
+            y=F.copy();ff=F+m*(y-x)+np.minimum(sig,.12);armax=min(a.AIR*1.6,cap/n)
+            for _ in range(N-1):
+                yy=(ff+g*armax*cold)/(1+g*armax);ff=ff+m*(yy-y);y=yy
+            if np.max(y-hi)>.45 or np.mean(np.maximum(0.,y-hi))>.12:return None
+            return dict(off=True,air=np.zeros_like(air),S=0.,proxy_saving=0.)
+        scale=.85 if mode=='opening_direct85' else .65
+        floor=a.AIR*pk0*dmin
+        strength=np.clip((.7-p)/.7,0.,1.) if opening else np.clip((.20-p)/.20,0.,1.)
+        if mode=='closing_direct':scale=.40
+        ar=floor+np.maximum(0.,air-floor)*(1-(1-scale)*strength)
+        ar=np.minimum(air,ar)
+        row=_v82_quant_row(a,ar,s0,r0,low,lower,ret,out,z['lim'],cap,'direct_motif',requested_pressure=pk0)
+        if row is None:return None
+        ss,rr,pp,dd,aa,vv,_=row;su=min(ss,rr*ret+(1-rr)*out)
+        y=(F+g*aa*su)/(1+g*aa);margin=.35 if mode=='opening_direct85' else .65 if opening else 1.2
+        if np.any(y>np.maximum(T0,hi+margin)) or np.any(y<np.minimum(lo,T0)-1.e-6):return None
+        ff=F+m*(y-x)+np.minimum(sig,.15);armax=min(a.AIR*1.6,cap/n)
+        back=(ff+g*armax*cold)/(1+g*armax);ff2=ff+m*(back-y);back2=(ff2+g*armax*cold)/(1+g*armax)
+        if np.any((y>T0+.007)&(back2>np.maximum(hi+.08,T0))):return None
+        w=np.maximum(z['mu'],p+.05);w/=max(1.e-8,w.sum())
+        if (w@np.maximum(0.,y-hi))>(.18 if opening else .15):return None
+        if np.max(abs(aa-air))<1.e-7:return None
+        return dict(off=False,air=aa,S=su,sat=ss,recirc=rr,peak=pp,dampers=dd,proxy_saving=0.)
+    if mode.startswith('ranked_'):
+        if not a.ctx_now:return None
+        # An action motif composed of the highest marginal service saving
+        # rooms, not a simultaneous building-wide reduction. Keep shared
+        # commands fixed unless a legal equivalent warm SAT projection can
+        # preserve the unaffected rooms' predicted thermal service.
+        floor=a.AIR*pk0*dmin;headroom=np.maximum(0.,air-floor)
+        future=np.asarray(getattr(a,'_v83_pocc_future',None),float)
+        pf=np.maximum(p,future[-1,z['sl']]) if future.ndim==2 and future.shape[1]==a.total_zones and np.isfinite(future).all() else p
+        frac={'ranked_light':.12,'ranked_medium':.30,'ranked_warm':.30,'ranked_single':.50,'ranked_risk':.22,'ranked_reserve':.22}[mode]
+        maxp={'ranked_risk':.55,'ranked_light':.35}.get(mode,.22)
+        K={'ranked_light':.06,'ranked_medium':.18,'ranked_warm':.18,'ranked_single':.25,'ranked_risk':.12,'ranked_reserve':.15}[mode]
+        if getattr(a,'_r3_phase',None)=='close':K*=1.6
+        guard=np.maximum(.015,np.minimum(.10,sig))
+        proposed=air-frac*headroom
+        y=(F+g*proposed*S0)/(1+g*proposed)
+        # Rank by thermal increment per estimated energy saved and probability
+        # of current/near-future occupants; require bounded restoration.
+        eligible=(headroom>1.e-5)&(p<=maxp)&(y<=np.maximum(T0,hi+K*(1-p)-guard))
+        metric=headroom/np.maximum(.005,(p+.25*pf+.025)*np.maximum(.01,y-T0))
+        ix=np.flatnonzero(eligible);ix=ix[np.argsort(-metric[ix],kind='stable')]
+        if not len(ix):return None
+        ix=ix[:1 if mode=='ranked_single' else max(1,int(np.ceil(n*.3)))];ar=air.copy();ar[ix]=proposed[ix]
+        target=(F+g*ar*S0)/(1+g*ar)
+        if mode=='ranked_reserve':
+            # Redistribute a limited part of saved service to a high-risk
+            # room only when it is projected above the comfort edge.
+            k=int(np.argmax(p*np.maximum(0.,T0-hi+.04)))
+            if p[k]>.6 and T0[k]>hi-.03:ar[k]=min(a.AIR*pk0,ar[k]+.2*float(np.sum(air-ar)))
+            target=(F+g*ar*S0)/(1+g*ar)
+        svals=[s0] if mode!='ranked_warm' else [s0,min(305.,s0+1.),min(305.,s0+2.5)]
+        q=np.maximum(0.,(F-target)/g);best=None;cost=math.inf
+        fan=200./(1000.*a.FAN_EFF*a.AIR_RHO_CP)
+        def energy(s,rr,pk,ar):return float(ar.sum()*(fan*pk*pk*(2-rr)+max(0.,rr*ret+(1-rr)*out-s)/a.COOL_COP))
+        e0=energy(s0,r0,pk0,air);armax=min(a.AIR*1.6,cap/n)
+        for s in svals:
+            S=min(s,r0*ret+(1-r0)*out)
+            if S>=np.min(x):continue
+            request=q/np.maximum(target-S,.05)
+            row=_v82_quant_row(a,request,s,r0,low,lower,ret,out,z['lim'],cap,'ranked_motif',requested_pressure=pk0)
+            if row is None:continue
+            ss,rr,pp,dd,aa,vv,_=row;su=min(ss,rr*ret+(1-rr)*out);temp=(F+g*aa*su)/(1+g*aa)
+            hi_bound=np.maximum(T0,hi+K*(1-p)-guard)
+            if np.any(temp>hi_bound+1.e-6) or np.any(temp<np.minimum(lo,T0)-1.e-6):continue
+            passive=F+m*(temp-x)+np.minimum(sig,.12);back=(passive+g*armax*cold)/(1+g*armax)
+            if np.any((temp>T0+.005)&(back>np.maximum(T0,hi+.10))):continue
+            en=energy(ss,rr,pp,aa)
+            if en<min(cost,e0*(1.-.0005)):cost=en;best=dict(off=False,air=aa,S=su,sat=ss,recirc=rr,peak=pp,dampers=dd,proxy_saving=e0-en)
+        return best
     # Select a room by its current relative occupancy evidence, not identity.
     # Bounded by conservative recovery at equal available flow among rooms.
     maxar=min(a.AIR*1.6,cap/n);cold=min(285.,rmax*ret+(1-rmax)*out)

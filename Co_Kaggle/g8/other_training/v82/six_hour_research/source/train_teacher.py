@@ -3,19 +3,38 @@ It learns reusable local room-service suggestions, NOT a lookup of earlier
 commands or a live loss oracle. Split by chronology, then fit a separately
 marked same-building development model to all 72 hours.
 """
-import argparse,json,collections
+import argparse,json,collections,subprocess,sys,time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 import numpy as np
 from sklearn.ensemble import ExtraTreesRegressor
 from teacher_model import PortableForest
 p=argparse.ArgumentParser();p.add_argument('replay',type=Path);p.add_argument('--out',type=Path,required=True);a=p.parse_args()
 a.out.mkdir(parents=True,exist_ok=True)
+# Some historical best branches used a nearby floating point solver
+# path. Retest the two strongest exact command files with the documented
+# tiny per-step/mean loss tolerance, using newly measured factual states.
+# Training is launched only AFTER the replay queue is idle; serial retries
+# remain inside the parent's authorization and timeout.
+selpath=a.replay/'selection.json';invp=Path(__file__).parent.parent/'attempt_5/compute.json'
+if selpath.is_file() and invp.is_file():
+ sel=json.loads(selpath.read_text());inv=json.loads(invp.read_text())
+ cutoff=min(datetime.fromisoformat(inv['absolute_deadline_utc']).timestamp()-90,time.time()+240)
+ def retry(j):
+  path=a.replay/f'replay_{j:02}.npz'
+  if not path.is_file() and time.time()<cutoff-45:
+   r=sel[j]
+   with (a.replay/f'replay_{j:02}_retry.log').open('wb')as f:
+    subprocess.run([sys.executable,str(Path(__file__).parent/'replay_archive.py'),'--archive',r['archive'],'--index',str(r['index']),'--out',str(path),'--deadline',str(cutoff)],stdout=f,stderr=subprocess.STDOUT)
+ # Original preparation queue has already joined every child.
+ with ThreadPoolExecutor(max_workers=min(4,int(inv['max_parallel'])))as ex:list(ex.map(retry,range(len(sel))))
 rs=[]
 for f in sorted(a.replay.glob('*.npz')):
  with np.load(f,allow_pickle=False)as v:
   r={k:v[k]for k in v.files}
  if len(r['steps'])==864 and np.array_equal(r['steps'],np.arange(864)):rs.append(r)
-if len(rs)<6:raise RuntimeError('need at least six exact factual replay trajectories')
+if len(rs)<6:raise RuntimeError('need at least six verified factual replay trajectories')
 loss=np.stack([q['loss']for q in rs]);avg=loss.mean(1)
 # Cost includes PRECEDING 12 steps to penalize prior prepaid preconditioning,
 # and next 36 steps to account for thermal debt. Offline training only.
@@ -56,5 +75,5 @@ for strength in (1.,3.):
   m,s=models
   md=dict(room=portable(m),ahu=portable(s),strength=strength,training_steps=576 if name=='prefix'else 864,features=X.shape[-1],group_features=GX.shape[-1],note='Same Singapore 7 offline development; no stored trajectory, room identity, absolute date or score query at inference.')
   (a.out/f'teacher_{name}_{int(strength)}.json').write_text(json.dumps(md,separators=(',',':')))
-receipt=dict(replays=len(rs),trajectory_ids=[str(r['id'])for r in rs],loss_min=float(avg.min()),loss_max=float(avg.max()),loss_error_max=max(float(r['loss_error'])for r in rs),fit=fits,train_room_rows=int(train.sum()*X.shape[2]),holdout_room_rows=int(test.sum()*X.shape[2]),note='Actual replay state, not mismatched historical observation. Chronological training only first 576 elapsed steps, test 288. No control improvement claim.')
+receipt=dict(replays=len(rs),trajectory_ids=[str(r['id'])for r in rs],loss_min=float(avg.min()),loss_max=float(avg.max()),loss_error_max=max(float(r['loss_error'])for r in rs),mean_loss_error_max=max(float(r.get('mean_loss_error',0.))for r in rs),fit=fits,train_room_rows=int(train.sum()*X.shape[2]),holdout_room_rows=int(test.sum()*X.shape[2]),note='Actual replay state, not mismatched historical observation. Chronological training only first 576 elapsed steps, test 288. No control improvement claim.')
 (a.out/'receipt.json').write_text(json.dumps(receipt,indent=2));print(json.dumps(receipt,indent=2))

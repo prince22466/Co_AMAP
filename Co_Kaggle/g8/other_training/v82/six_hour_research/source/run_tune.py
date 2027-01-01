@@ -37,13 +37,14 @@ if tune.get('daily'):
  g['DAILY_BELIEF_CONFIG']=tune['daily']
  exec(compile((R/'belief_hook.py').read_text(),'belief_hook.py','exec'),g)
 if tune.get('branch'):
- b=tune['branch'];assert set(b)<={'model','fixed','min_gain','cooldown'}
+ b=tune['branch'];assert set(b)<={'model','fixed','min_gain','cooldown','rich'}
  if b.get('model'):a.branch_model=(R/Path(b['model'])).resolve()
  if b.get('fixed'):a.branch_fixed=b['fixed']
  if b.get('min_gain') is not None:a.branch_min_gain=float(b['min_gain'])
  if b.get('cooldown') is not None:a.branch_cooldown=int(b['cooldown'])
-if a.branch_model or a.branch_fixed or tune.get('hazard') or tune.get('teacher') or tune.get('opening'):
+if a.branch_model or a.branch_fixed or tune.get('hazard') or tune.get('teacher') or tune.get('opening') or tune.get('empirical'):
  exec(compile((R/'branch_policy.py').read_text(),'branch_policy.py','exec'),g)
+ g['BRANCH_RICH_FEATURES']=bool(tune.get('branch',{}).get('rich',False))
  if a.branch_model:
   exec(compile((R/'branch_selector.py').read_text(),'branch_selector.py','exec'),g)
   md=json.loads(a.branch_model.read_text())
@@ -65,7 +66,16 @@ if tune.get('teacher'):
 if tune.get('opening'):
  g['OPENING_CORRIDOR_CONFIG']=tune['opening']
  exec(compile((R/'opening_corridor.py').read_text(),'opening_corridor.py','exec'),g)
-assert set(tune)<= {'v83','actor','daily','branch','hazard','teacher','opening'}
+if tune.get('empirical'):
+ ec=tune['empirical'];md=json.loads((R/ec['model']).read_text())
+ exec(compile((R/'teacher_features.py').read_text(),'teacher_features.py','exec'),g)
+ exec(compile((R/'teacher_model.py').read_text(),'teacher_model.py','exec'),g)
+ g['EMP_CONFIG']=ec;g['EMP_META']={k:v for k,v in md.items()if k!='forest'};g['EMP_MODEL']=g['PortableForest'](md['forest'])
+ exec(compile((R/'empirical_policy.py').read_text(),'empirical_policy.py','exec'),g);cl=g['TransferPolicy']
+if tune.get('fusion'):
+ exec(compile((R/'fusion_policy.py').read_text(),'fusion_policy.py','exec'),g)
+ g['install_fusion'](g['HybridContext'],tune['fusion'])
+assert set(tune)<= {'v83','actor','daily','branch','hazard','teacher','opening','empirical','fusion'}
 assert set(tune.get('actor',{}))<= {'horizon','base_margin','sigma_mult','terminal_discount','min_gain_frac','max_step0_dev','comfort_risk_mult'}
 if tune.get('v83'):
  assert all(isinstance(v,(bool,float,int,str))for v in tune['v83'].values())
