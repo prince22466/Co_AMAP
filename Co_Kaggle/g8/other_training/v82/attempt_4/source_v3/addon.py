@@ -1,0 +1,218 @@
+"""Causal hierarchy for selective room service. No evaluator state."""
+def _a4_fast_enabled():
+    return A4_MODE in ('fast','fast_immediate','fast_soft','all')
+A4_SOFT_OVERRIDE=None
+def _a4_soft_enabled():
+    if A4_SOFT_OVERRIDE is not None:return A4_SOFT_OVERRIDE
+    return A4_MODE in ('soft','soft_cautious','fast_soft','soft_weighted','all','soft_broad','bands_release','primary_release')
+def _a4_weight_enabled():
+    return A4_MODE in ('weighted','weighted_full','weighted_floor','soft_weighted','all','bands_weighted','weighted_primary','primary_mild','primary_strong','primary_release','primary_bands','weighted_exact','soft_menu_weighted','soft_menu_mild')
+def _a4_allowance(a,sl,prob,confirmed):
+    p=np.asarray(prob,float)
+    if not np.isfinite(p).all():return np.zeros_like(p)
+    pf=np.asarray(getattr(a,'_v83_pocc_future',None),float)
+    hs=np.asarray(getattr(a,'_v83_horizons',None))
+    if pf.ndim==2 and pf.shape[1]==a.total_zones and hs.shape==(len(pf),) and np.isfinite(pf).all() and np.any(hs<=4):
+        p=np.maximum(p,pf[hs<=4,sl].max(axis=0))
+    p=np.clip(p,0.,1.)
+    # Smooth likelihood, not a threshold. Lower support -> stronger shrinkage.
+    power=3. if A4_MODE in ('soft_cautious','soft_menu_cautious') else 1. if A4_MODE=='soft_broad' else 2.
+    v=(1-p)**power
+    floor=.12 if A4_MODE in ('soft_cautious','soft_menu_cautious') else .50 if A4_MODE=='soft_broad' else .25
+    return v*np.where(confirmed,1.,floor+(1-floor)*(1-p)**4)
+def _a4_score_weights(a,sl,n_occ,n_z,family='primary'):
+    if not _a4_weight_enabled() or not a.ctx_now or a.ctx_empty or a.holiday_mode or a.ctx_eod_off or not np.isfinite(a.ctx_people) or a.ctx_people<=0:return None
+    if getattr(a,'_v73_planner_blocked',False) or getattr(a,'_dayrx_failed',False):return None
+    m=np.asarray(getattr(a,'_v83_count_forecast',None),float)
+    if m.shape!=(a.total_zones,) or not np.isfinite(m).all() or m.sum()<=0 or np.any(m<0):return None
+    frac=1. if A4_MODE in ('weighted_full','primary_strong','weighted_exact') else .25 if A4_MODE in ('weighted_floor','primary_mild','soft_menu_mild') else .5
+    scale=np.clip(m[sl]*n_occ/m.sum(),.10 if A4_MODE=='weighted_exact' else .25,5. if A4_MODE=='weighted_exact' else 3.)
+    V82_COUNTER['a4_weight_rollouts']+=1
+    V82_COUNTER['a4_weight_'+family]+=1
+    return (1-frac)+frac*scale
+def _a4_weight_shortfall(shortfall,dev_occ,x_next,real_low,real_high,weights,occ_mask):
+    # Only the first 0.5 K is reweighted; the native slope above it,
+    # quadratic cliff and safety barriers remain untouched.
+    scale=weights[None,:]
+    budget=1. if A4_MODE=='weighted_exact' else .5
+    delta=np.minimum(dev_occ,budget)*(scale-1.)
+    # Native binary vacancy still has a nonzero expected cost for mild
+    # discomfort. Even a low probability is not taken as known absence.
+    if occ_mask is not None:
+        real_dev=np.maximum(0.,np.maximum(real_low-x_next,x_next-real_high))
+        delta+=np.minimum(real_dev,budget)*scale*(1.-occ_mask)*(1. if A4_MODE=='weighted_exact' else .25)
+    return shortfall+delta
+
+def _a4_fast_targets(a,b,now,soon,people,L,U,current,idle):
+    if not now or not np.isfinite(people) or people!=0:return L,U,'not_zero'
+    if (getattr(a,'_v73_planner_blocked',True) or getattr(a,'_dayrx_failed',False)
+        or not getattr(b,'_v73_complete_mapping',False) or a.holiday_mode):return L,U,'native_guard'
+    if not np.isfinite(np.r_[current,idle,L,U]).all():return L,U,'invalid'
+    elapsed=int(round((a.ctx_hod-b.morning)*12)) if np.isfinite(a.ctx_hod) else -10000
+    # The live headcount is delayed by two callbacks. Do not equate opening
+    # silence with future vacancy. Immediate ablation tests the guarded
+    # alternative, but both retain a bounded short-horizon readiness fence.
+    if A4_MODE!='fast_immediate' and (not a.arrived and elapsed<=4):return L,U,'opening_hold'
+    lo,hi=b.comfort
+    g=np.asarray(a.response.gain,float);m=np.asarray(a.response.memory,float);sig=np.clip(a.response.sigma,.003,.25)
+    if np.shape(g)!=np.shape(current) or np.any(g<=0) or not np.isfinite(np.r_[g,m,sig]).all():return L,U,'invalid'
+    if np.any(current<lo-.35) or np.any(current>hi+.35):return L,U,'current_fence'
+    # All rooms must be able to coast one step and recover in the next two
+    # with a conservative simultaneous legal airflow share. Warm and cold
+    # sides checked independently; unsupported heating leaves native intact.
+    lim=a._running_limits();rmax=min(.7,lim.max_recirc if lim else .7)
+    for i,u in enumerate(b.ahus):
+        sl=a.slices.get(id(u))
+        if sl is None:return L,U,'mapping'
+        cap=a.MAX_FLOW_M3_S
+        if a.adaptive_hvac and a.hvac_id is not None:cap=a.hvac_id.get_ahu_max_flow(i,emergency=False)
+        ar=min(a.AIR*1.6,cap*a.AIR_RHO_CP/len(g[sl]))
+        if not np.isfinite(ar) or ar<=0:return L,U,'capacity'
+        outside=a.ctx_outdoor[i];t=current[sl]
+        if not np.isfinite(outside):return L,U,'invalid'
+        eps=np.maximum(.02,sig[sl])
+        free=idle[sl]
+        # Two-call delayed-coast pessimism.
+        xp=free+eps;xm=free-eps
+        fp=xp+m[sl]*(xp-t);fm=xm+m[sl]*(xm-t)
+        hot=fp+eps;cold=fm-eps
+        if np.any(hot>hi+.5) or np.any(cold<lo-.5):return L,U,'coast_fence'
+        S=min(285.,rmax*float(a.areas[id(u)]@t)+(1-rmax)*outside)
+        recovered=(hot+g[sl]*ar*S)/(1+g[sl]*ar)
+        if np.any(recovered>hi-.03):return L,U,'cool_recovery'
+        # Heating capacity is coil-limited, not just airflow-limited.
+        # Only credit reheat when a measured/identified tank is usable, and
+        # reserve 20% of nominal heat delivery for estimation error.
+        if np.any(cold<lo+.03):
+            tank=getattr(a,'ctx_tank',math.nan)
+            if not np.isfinite(tank) or not 310.<=tank<=350.:return L,U,'heat_recovery'
+            tank=max(310.,tank-5.)
+            mix=rmax*float(a.areas[id(u)]@t)+(1-rmax)*outside
+            supply=min(305.,mix)
+            coil=.8*a.WATER*max(0.,tank-supply)
+            heat_air=min(ar,coil/max(1.,a.DISCHARGE-supply))
+            rq=(cold+g[sl]*heat_air*a.DISCHARGE)/(1.+g[sl]*heat_air)
+            if np.any(rq<lo+.03):return L,U,'heat_recovery'
+    # This is an all-zone shallow setback, rather than a dangerous deep
+    # eco-band override. Preserve any wider native holiday/empty bands.
+    # The next positive reading returns to the native occupied path.
+    L2=np.minimum(L,lo-.35);U2=np.maximum(U,hi+.35)
+    return L2,U2,'qualified'
+
+def _a4_release_menu(a,*args,**kwargs):
+    global A4_SOFT_OVERRIDE
+    if not A4_MODE.startswith('soft_menu') or (A4_MODE=='soft_menu_close' and getattr(a,'_r3_phase',None)!='close'):
+        return _a4_release_inner(a,*args,**kwargs)
+    C=V82_COUNTER
+    # Count both candidate proposals, but only the elected row as selected.
+    keys=('v83_release_selected','v83_release_rooms','v83_release_proxy_saving')
+    orig={k:C[k] for k in keys}
+    old=A4_SOFT_OVERRIDE;out=[]
+    try:
+        for use_soft in (False,True):
+            A4_SOFT_OVERRIDE=use_soft
+            for k,v in orig.items():C[k]=v
+            try:row=_a4_release_inner(a,*args,**kwargs)
+            except (ValueError,TypeError,AttributeError,ArithmeticError,IndexError,KeyError,AssertionError,MemoryError):
+                C['a4_menu_errors']+=1;row=None
+            inc={k:C[k]-orig[k] for k in keys}
+            if row is not None and inc['v83_release_proxy_saving']>0:
+                out.append((inc['v83_release_proxy_saving'],use_soft,row,inc))
+        for k,v in orig.items():C[k]=v
+        if not out:return None
+        # Stable tie: native wins exactly equal predicted savings.
+        value,soft,row,inc=max(out,key=lambda q:(q[0],not q[1]))
+        for k,v in inc.items():C[k]+=v
+        C['a4_menu_soft_selected' if soft else 'a4_menu_native_selected']+=1
+        if len(out)==2:C['a4_menu_both_valid']+=1
+        return row
+    finally:
+        A4_SOFT_OVERRIDE=old
+        if not out:
+            for k,v in orig.items():C[k]=v
+def _a4_band_enabled():
+    return A4_MODE in ('bands','bands_vacant','bands_weighted','bands_release','bands_mild','bands_close','primary_bands')
+def _a4_soft_bands(a,b,now,people,L,U,current,idle):
+    if (not now or not np.isfinite(people) or people<=0 or a.ctx_empty or a.holiday_mode or a.ctx_eod_off
+        or getattr(a,'_v73_planner_blocked',True) or getattr(a,'_dayrx_failed',False)
+        or not getattr(b,'_v73_complete_mapping',False)):
+        return L,U
+    if A4_MODE=='bands_close' and getattr(a,'_r3_phase',None)!='close':return L,U
+    p=np.asarray(getattr(a,'_v83_pocc',None),float)
+    if p.shape!=(a.total_zones,) or not np.isfinite(np.r_[p,L,U,current,idle]).all():return L,U
+    # More conservative if near-future occupation appears likely; no hard
+    # classifier cut-off. The current headcount is held separate.
+    prob=p.copy();pf=np.asarray(getattr(a,'_v83_pocc_future',None),float)
+    hs=np.asarray(getattr(a,'_v83_horizons',None))
+    if pf.ndim==2 and pf.shape[1]==a.total_zones and hs.shape==(len(pf),) and np.isfinite(pf).all() and np.any(hs<=4):
+        prob=np.maximum(prob,pf[hs<=4,:].max(axis=0))
+    prob=np.clip(prob,0.,1.);permission=(1-prob)**2
+    lo,hi=b.comfort;low=np.asarray(L,float).copy();high=np.asarray(U,float).copy()
+    vac=(L<lo-.5)&(U>hi+.5)
+    lim=a._running_limits();rmax=min(.7,lim.max_recirc if lim else .7)
+    for i,u in enumerate(b.ahus):
+        sl=a.slices.get(id(u))
+        if sl is None:continue
+        g=np.asarray(a.response.gain[sl],float);sig=np.maximum(.02,np.clip(a.response.sigma[sl],.003,.25))
+        if not np.isfinite(np.r_[g,sig]).all() or np.any(g<=0):continue
+        t=current[sl];f=idle[sl];v=vac[sl];P=permission[sl]
+        if any(a._emergency_risk(t,f,~v,lo,hi,True)):continue
+        cap=a.MAX_FLOW_M3_S
+        if a.adaptive_hvac and a.hvac_id is not None:cap=a.hvac_id.get_ahu_max_flow(i,emergency=False)
+        ar=min(a.AIR*1.6,cap*a.AIR_RHO_CP/len(g))
+        outside=a.ctx_outdoor[i];ret=float(a.areas[id(u)]@t)
+        if not np.isfinite(ret+outside+ar) or ar<=0:continue
+        mix=rmax*ret+(1-rmax)*outside
+        S=min(285.,mix)
+        # 2-step equal-share recovery accounting for continuing thermal drift.
+        cool_rate=.8*g*ar*np.maximum(0.,hi-S)/(1+g*ar)-np.maximum(0.,f-t)-sig
+        warm_cap=np.clip(2*cool_rate,0.,.45 if A4_MODE!='bands_mild' else .15)
+        tank=getattr(a,'ctx_tank',math.nan)
+        cold_cap=np.zeros_like(g)
+        if np.isfinite(tank) and 310<=tank<=350.:
+            supply=min(305.,mix);coil=.8*a.WATER*max(0.,tank-5.-supply)
+            ha=min(ar,coil/max(1.,a.DISCHARGE-supply))
+            heat_rate=.8*g*ha*max(0.,a.DISCHARGE-lo)/(1+g*ha)-np.maximum(0.,t-f)-sig
+            cold_cap=np.clip(2*heat_rate,0.,.45 if A4_MODE!='bands_mild' else .15)
+        ll=low[sl].copy();uu=high[sl].copy()
+        if A4_MODE!='bands_vacant':
+            # Active rooms retain the original native target at P=0.
+            # Bounds vary smoothly up to a physically recoverable shallow
+            # setback, and do not cross the old binary vacancy marker.
+            ll=np.where(~v,ll-P*cold_cap,ll)
+            uu=np.where(~v,uu+P*warm_cap,uu)
+            ll=np.where(~v,np.minimum(L[sl],np.maximum(ll,lo-.45)),ll)
+            uu=np.where(~v,np.maximum(U[sl],np.minimum(uu,hi+.45)),uu)
+        # Native hard-vacant bands remain available if confidence is strong;
+        # as posterior risk rises, approach the real comfort band smoothly.
+        # Avoid creating a severe deviation by widening an existing band.
+        ll=np.where(v,lo+P*(ll-lo),ll)
+        uu=np.where(v,hi+P*(uu-hi),uu)
+        good=(ll<uu)&np.isfinite(ll)&np.isfinite(uu)
+        low[sl]=np.where(good,ll,L[sl]);high[sl]=np.where(good,uu,U[sl])
+    change=(np.abs(low-L)>1e-10)|(np.abs(high-U)>1e-10)
+    if np.any(change):
+        V82_COUNTER['a4_band_frames']+=1
+        V82_COUNTER['a4_band_rooms']+=int(change.sum())
+        V82_COUNTER['a4_band_native_vacant_changed']+=int((change&vac).sum())
+        V82_COUNTER['a4_band_active_changed']+=int((change&~vac).sum())
+    return low,high
+
+class AdaptiveBuildingActor(AdaptiveBuildingActor):
+    def _v73_plan_targets(self,b,now,soon,people,low,high,current,idle):
+        L,U=super()._v73_plan_targets(b,now,soon,people,low,high,current,idle)
+        if _a4_band_enabled():
+            try:L,U=_a4_soft_bands(self,b,now,people,L,U,current,idle)
+            except (ValueError,TypeError,AttributeError,ArithmeticError,IndexError,KeyError,AssertionError):V82_COUNTER['a4_band_error']+=1
+        self._a4_fast_reason='disabled'
+        if _a4_fast_enabled():
+            try:
+                L2,U2,reason=_a4_fast_targets(self,b,now,soon,people,L,U,current,idle)
+                self._a4_fast_reason=reason
+                if now and people==0:V82_COUNTER['a4_fast_'+reason]+=1
+                if np.any(L2!=L) or np.any(U2!=U):
+                    V82_COUNTER['a4_fast_changed']+=1
+                return L2,U2
+            except (ValueError,TypeError,AttributeError,ArithmeticError,IndexError,KeyError,AssertionError):
+                V82_COUNTER['a4_fast_error']+=1
+        return L,U

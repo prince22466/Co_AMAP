@@ -1,0 +1,39 @@
+"""Research patches: keep the V81 baseline and all native equipment guards."""
+def patch(src,addon,mode):
+    modes={'base','fast','fast_immediate','soft','soft_cautious','weighted','weighted_full','fast_soft','soft_weighted','all','weighted_floor','soft_broad'}
+    assert mode in modes
+    assert src.count('def _v83_release(a,unit,outside,returning,current,idle,gain,mem,low,high,real_low,real_high,demand,lower,vacant,safe_margin,run,sat,recirc,peak,dampers,air,valve,labels,costs,best,forecast_risk):')==1
+    # In the actual release candidate, replace hard room admission with bounded,
+    # monotonic posterior permissions. Keep native hot/cold/recovery checks.
+    old='    if not np.any(eligible):return None\n    lim=a._running_limits();pmin=lim.min_peak if lim else 1.;dmin=lim.min_damper if lim else .10;rmax=min(.7,lim.max_recirc if lim else .7)'
+    new='''    soft=_a4_soft_enabled()
+    if soft:
+        allowance=_a4_allowance(a,sl,prob,confirmed)
+        eligible=(allowance>0.)&(current>=real_low+.1)&(idle>=real_low)
+    if not np.any(eligible):return None
+    lim=a._running_limits();pmin=lim.min_peak if lim else 1.;dmin=lim.min_damper if lim else .10;rmax=min(.7,lim.max_recirc if lim else .7)'''
+    assert src.count(old)==1
+    src=src.replace(old,new)
+    old='    target=np.maximum(nativeT,real_high+slack-safe_margin)'
+    new='''    target=np.maximum(nativeT,real_high+slack-safe_margin)
+    if soft:
+        # Smoothly approach the native band edge or bounded vacancy slack.
+        # If occupancy is certain, the target cannot be relaxed.
+        slack=np.minimum(hard,.65*ability)*allowance
+        slack=np.where(confirmed,slack,np.minimum(slack,float(cfg.get('flow_unconfirmed_K',.08))))
+        target=nativeT+allowance*np.maximum(0.,real_high+slack-safe_margin-nativeT)
+        V82_COUNTER['a4_soft_rooms']+=int(eligible.sum())
+        V82_COUNTER['a4_soft_permission_sum']+=float(np.sum(allowance[eligible]))'''
+    assert src.count(old)==1;src=src.replace(old,new)
+    # Modify only the linear small-excursion part of native robust score.
+    start=src.index('    def _v74_rollout_score(')
+    end=src.index('\n    def ',start+1)
+    body=src[start:end]
+    old='        w_comf = self.comfort_risk_mult * 0.6 / (5.0 * n_occ_rooms)'
+    assert body.count(old)==1
+    body=body.replace(old,old+'\n        a4_weights=_a4_score_weights(self,sl,n_occ_rooms,n_z)')
+    line='shortfall = np.where(dev_occ <= 5.0, dev_occ, 5.0 + ((dev_occ - 5.0) ** 2) * 0.2)'
+    assert body.count(line)==2
+    body='\n'.join(l+'\n'+l[:len(l)-len(l.lstrip())]+'if a4_weights is not None:shortfall=_a4_weight_shortfall(shortfall,dev_occ,x_next,real_low,real_high,a4_weights,occ_mask)' if line in l else l for l in body.split('\n'))
+    src=src[:start]+body+src[end:]
+    return src+'\nA4_MODE='+repr(mode)+'\n'+addon+'\n'
