@@ -1,0 +1,56 @@
+"""Research patches: keep the V81 baseline and all native equipment guards."""
+def patch(src,addon,mode):
+    modes={'base','fast','fast_immediate','soft','soft_cautious','weighted','weighted_full','fast_soft','soft_weighted','all','weighted_floor','soft_broad','bands','bands_vacant','bands_weighted','bands_release','bands_mild','bands_close','weighted_primary','primary_mild','primary_strong','primary_release','primary_bands','weighted_exact','soft_menu','soft_menu_cautious','soft_menu_close','soft_menu_guarded','soft_menu_weighted','soft_menu_mild','soft_tail','soft_tail_mild','soft_menu_tail','soft_menu_tail_close','soft_menu_tail_guarded','soft_menu_tail_weighted','bands_tail','primary_future','primary_future_mild','primary_terminal','primary_future_terminal','soft_menu_multi','soft_menu_multi_tail','soft_menu_multi_close','soft_menu_multi_guarded','soft_menu_multi_tail_weighted'}
+    assert mode in modes
+    assert src.count('def _v83_release(a,unit,outside,returning,current,idle,gain,mem,low,high,real_low,real_high,demand,lower,vacant,safe_margin,run,sat,recirc,peak,dampers,air,valve,labels,costs,best,forecast_risk):')==1
+    # In the actual release candidate, replace hard room admission with bounded,
+    # monotonic posterior permissions. Keep native hot/cold/recovery checks.
+    old='    if not np.any(eligible):return None\n    lim=a._running_limits();pmin=lim.min_peak if lim else 1.;dmin=lim.min_damper if lim else .10;rmax=min(.7,lim.max_recirc if lim else .7)'
+    new='''    soft=_a4_soft_enabled()
+    if soft:
+        allowance=_a4_allowance(a,sl,prob,confirmed)
+        eligible=(allowance>0.)&(current>=real_low+.1)&(idle>=real_low)
+    if not np.any(eligible):return None
+    lim=a._running_limits();pmin=lim.min_peak if lim else 1.;dmin=lim.min_damper if lim else .10;rmax=min(.7,lim.max_recirc if lim else .7)'''
+    assert src.count(old)==1
+    src=src.replace(old,new)
+    old='    target=np.maximum(nativeT,real_high+slack-safe_margin)'
+    new='''    target=np.maximum(nativeT,real_high+slack-safe_margin)
+    if soft:
+        # Smoothly approach the native band edge or bounded vacancy slack.
+        # If occupancy is certain, the target cannot be relaxed.
+        slack=np.minimum(hard,.65*ability)*allowance
+        slack=np.where(confirmed,slack,np.minimum(slack,float(cfg.get('flow_unconfirmed_K',.08))))
+        target=nativeT+allowance*np.maximum(0.,real_high+slack-safe_margin-nativeT)
+        V82_COUNTER['a4_soft_rooms']+=int(eligible.sum())
+        V82_COUNTER['a4_soft_permission_sum']+=float(np.sum(allowance[eligible]))'''
+    assert src.count(old)==1;src=src.replace(old,new)
+    # Modify only the linear small-excursion part of native robust score.
+    for fn,family in [('_rollout_score','primary'),('_v74_rollout_score','secondary')]:
+        start=src.index('    def '+fn+'(')
+        end=src.index('\n    def ',start+1)
+        body=src[start:end]
+        old='        w_comf = self.comfort_risk_mult * 0.6 / (5.0 * n_occ_rooms)'
+        assert body.count(old)==1
+        body=body.replace(old,old+'\n        a4_weights=None if forecast_risk else _a4_score_weights(self,sl,n_occ_rooms,n_z,'+repr(family)+')')
+        line='shortfall = np.where(dev_occ <= 5.0, dev_occ, 5.0 + ((dev_occ - 5.0) ** 2) * 0.2)'
+        assert body.count(line)==2
+        body='\n'.join(l+'\n'+l[:len(l)-len(l.lstrip())]+'if a4_weights is not None:shortfall=_a4_weight_shortfall(shortfall,dev_occ,x_next,real_low,real_high,a4_weights,occ_mask,h)' if line in l else l for l in body.split('\n'))
+        terminal='            if any_vacant:\n                term *= occ_mask[None, :, :]'
+        assert body.count(terminal)==1
+        body=body.replace(terminal,'            a4_terminal=None if forecast_risk else _a4_terminal_weights(self,sl,n_z,occ_mask)\n            if a4_terminal is not None:\n                term *= a4_terminal[None,None,:]\n            elif any_vacant:\n                term *= occ_mask[None, :, :]')
+        src=src[:start]+body+src[end:]
+    # Native and posterior release candidates share the same state and score.
+    sig='def _v83_release(a,unit,outside,returning,current,idle,gain,mem,low,high,real_low,real_high,demand,lower,vacant,safe_margin,run,sat,recirc,peak,dampers,air,valve,labels,costs,best,forecast_risk):'
+    assert src.count(sig)==1
+    src=src.replace(sig,sig.replace('_v83_release','_a4_release_inner'))
+    end=src.index('\n\n"""Research adaptive room target permissions',src.index('def _a4_release_inner('))
+    src=src[:end]+'\n\ndef _v83_release(a,*args,**kwargs):\n    return _a4_release_menu(a,*args,**kwargs)\n'+src[end:]
+    if mode in ('soft_menu_guarded','soft_menu_tail_guarded','soft_menu_multi_guarded'):
+        old="*float(cfg.get('recovery_weight',1.))"
+        # Both candidates receive the same higher recovery-cost price.
+        start=src.index('def _a4_release_inner(');end=src.index('def _v83_release(a,*args',start)
+        region=src[start:end];assert region.count(old)==1
+        src=src[:start]+region.replace(old,old+'*1.65')+src[end:]
+    return src+'\nA4_MODE='+repr(mode)+'\n'+addon+'\n'
+
