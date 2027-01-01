@@ -12,7 +12,7 @@ def adaptive_fusion(v,h,base_alpha,gap,cnt,cfg,phase,trend=0.):
     gap=np.asarray(gap,float);cnt=np.asarray(cnt,float)
     if gap.shape!=vp.shape or cnt.shape!=vp.shape:return None
     valid=np.isfinite(gap)&np.isfinite(cnt);confidence=np.where(valid,np.clip((gap-2.)/max(1.,float(cfg.get('gap_scale',8.))),0.,1.),0.)
-    # Trust an independently corroborated flow count after a building
+    # Trust a corroborated flow count after a building
     # departure; trust thermal evidence where the aggregate transition
     # solution is ambiguous. Symmetric behavior on new arrivals.
     ref=np.clip(base_alpha,0.,1.)
@@ -34,7 +34,18 @@ def adaptive_fusion(v,h,base_alpha,gap,cnt,cfg,phase,trend=0.):
     # Projection preserves nonnegative counts, and each p <= E[count].
     target=float((ref*vm+(1-ref)*hm).sum())
     if not np.isfinite(target) or target<=0 or mu.sum()<=1.e-9:return None
-    mu*=target/mu.sum();p=np.minimum(p,mu)
+    mu*=target/mu.sum()
+    if cfg.get('projection_guard',False):
+        # A room's locally mixed probability must not be reduced solely
+        # because another room changed its expected count. Project counts
+        # onto mu>=p with the same total; if infeasible, retain native mix.
+        short=np.maximum(0.,p-mu);slack=np.maximum(0.,mu-p)
+        need=float(short.sum());available=float(slack.sum())
+        if need>available+1.e-10:return None
+        if need>0:
+            mu=np.maximum(mu,p)-slack*(need/max(available,1.e-12))
+        if np.any(mu<p-1.e-9) or abs(float(mu.sum())-target)>1.e-8:return None
+    else:p=np.minimum(p,mu)
     pv=np.clip(np.asarray(v[7][-1],float),0.,1.);ph=np.clip(np.asarray(h[7][-1],float),0.,1.)
     if pv.shape!=p.shape or ph.shape!=p.shape or not np.isfinite(np.r_[pv,ph]).all():return None
     q=np.maximum(p,alpha*pv+(1-alpha)*ph)

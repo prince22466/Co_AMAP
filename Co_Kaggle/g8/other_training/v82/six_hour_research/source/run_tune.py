@@ -75,7 +75,10 @@ if tune.get('empirical'):
 if tune.get('fusion'):
  exec(compile((R/'fusion_policy.py').read_text(),'fusion_policy.py','exec'),g)
  g['install_fusion'](g['HybridContext'],tune['fusion'])
-assert set(tune)<= {'v83','actor','daily','branch','hazard','teacher','opening','empirical','fusion'}
+if tune.get('streak'):
+ assert 'V82_STREAK_CONFIG' in g
+ g['V82_STREAK_CONFIG']=tune['streak']
+assert set(tune)<= {'v83','actor','daily','branch','hazard','teacher','opening','empirical','fusion','streak'}
 assert set(tune.get('actor',{}))<= {'horizon','base_margin','sigma_mult','terminal_discount','min_gain_frac','max_step0_dev','comfort_risk_mult'}
 if tune.get('v83'):
  assert all(isinstance(v,(bool,float,int,str))for v in tune['v83'].values())

@@ -12,9 +12,13 @@ for f in ('run_corrected_bank.sh',):
 for name in ('teacher_models','branch_verified_model','branch_rich_model','empirical_models'):
  p=R/name/'receipt.json'
  if p.is_file():shutil.copyfile(p,res/(name+'_receipt.json'))
-for f in ('raw_pulse_compact.receipt.json','test_teacher_build.json'):
+for f in ('raw_pulse_compact.receipt.json','test_teacher_build.json','vacancy_headroom_diagnostic.json','pulse_interaction_diagnostic.json','final_comparison.json','streak_raw_heat.receipt.json','raw_heat_standalone_parity.json'):
  if (R/f).is_file():shutil.copyfile(R/f,res/f)
-keep=['case','mode','physics','status','seed','steps','target','last_timestamp','mean_losses','meter_kWh','peak_excursion_K','runtime_seconds','mean_controller_ms','same_baseline_action','water_on_steps','counters','physical_balance','notebook_sha','config_sha','tuning','tuning_sha','branch_model_sha','branch_fixed','branch_min_gain','branch_cooldown','v83_config']
+# Final parity is a compact receipt; notebook and raw trace stay private
+# pending explicit promotion approval.
+if (R/'final_parity/receipt.json').is_file():shutil.copyfile(R/'final_parity/receipt.json',res/'final_parity_receipt.json')
+if (R/'final_compact_probe/receipt.json').is_file():shutil.copyfile(R/'final_compact_probe/receipt.json',res/'final_compact_probe_receipt.json')
+keep=['case','mode','physics','status','seed','steps','target','last_timestamp','mean_losses','meter_kWh','peak_excursion_K','runtime_seconds','mean_controller_ms','same_baseline_action','water_on_steps','counters','physical_balance','notebook_sha','config_sha','tuning','tuning_sha','tuning_embedded_in_notebook','branch_model_sha','branch_fixed','branch_min_gain','branch_cooldown','v83_config']
 base=.005357665198050292;original=.005511301218867411;target=original*.92
 complete=[];partial=[];stages={}
 for d in sorted((R/'runs').iterdir()):

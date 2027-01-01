@@ -39,7 +39,27 @@ src=src[:start]+"""# Embedded raw-heat model replaces the original heat model ex
 assert A3_MODE == 'raw_heat'
 _v81_asset_module.load={'pulse':_v81_pulse_model,'heat':_v81_heat_model,'opening_prior':_v81_prior_model}.__getitem__
 """
-cfg=json.loads(a.tuning.read_text());assert set(cfg)<= {'v83','actor'}
+cfg=json.loads(a.tuning.read_text());assert set(cfg)<= {'v83','actor','fusion','streak'}
+if 'streak' in cfg:
+ # Original physical release wrapper remains identical except for
+ # additional confirmed-vacancy admission and stricter slack for new rooms.
+ anchor='    confirmed=np.full(len(prob),False)'
+ assert src.count(anchor)==1
+ src=src.replace(anchor,anchor+'\n    history_only=np.full(len(prob),False)',1)
+ anchor="        eligible &= confirmed | (prob<=float(cfg.get('flow_unconfirmed_p',.025)))"
+ assert src.count(anchor)==1
+ src=src.replace(anchor,'''        sh=np.asarray(getattr(a,'_v82_streak_conf',None))
+        if sh.shape==(a.total_zones,):
+            history_only=sh[sl].astype(bool)&~confirmed
+            confirmed |= history_only
+            V82_COUNTER['streak_admitted']+=int(history_only.sum())
+'''+anchor,1)
+ anchor="        slack=np.where(confirmed,slack,np.minimum(slack,float(cfg.get('flow_unconfirmed_K',.08))))"
+ assert src.count(anchor)==1
+ src=src.replace(anchor,anchor+"\n        slack=np.where(history_only,np.minimum(slack,float(globals().get('V82_STREAK_CONFIG',{}).get('max_K',.20))),slack)",1)
+ src+='\n'+(R/'streak_release.py').read_text()+'\nV82_STREAK_CONFIG='+repr(cfg['streak'])+'\ninstall_streak(CountContext)\n'
+if cfg.get('fusion'):
+ src+='\n'+(R/'fusion_policy.py').read_text()+'\ninstall_fusion(HybridContext,'+repr(cfg['fusion'])+')\n'
 src+='\nV83_CONFIG.update('+repr(cfg.get('v83',{}))+')\n'
 if cfg.get('actor'):
  src+='_V82_ACTOR_TUNING='+repr(cfg['actor'])+'''
